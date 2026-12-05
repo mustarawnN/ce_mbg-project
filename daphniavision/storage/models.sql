@@ -1,6 +1,9 @@
 -- Veritabanı tablo şeması.
 -- series: deney serileri
--- videos: yüklenen videolar ve deney bilgileri (madde, doz, sıcaklık, yaş, bekleme süresi...)
--- results: analiz sonuçları (BPM, atım sayısı, ritim metrikleri, güvenilirlik)
+-- videos: yüklenen videolar, analiz türü (yüzme/kalp) ve deney bilgileri (madde, doz, sıcaklık, yaş, bekleme süresi...)
+-- results: kalp analizi sonuçları (BPM, atım sayısı, ritim metrikleri, güvenilirlik)
+-- well_results: yüzme analizi sonuçları, kuyucuk başına bir satır
+--               (kuyucuk etiketi, grup/doz, hız, mesafe, donma süresi, hareketsizlik, takip oranı)
 -- manual_counts: doğrulama için MBG ekibinin elle saydığı atımlar
+-- manual_tracks: doğrulama için elle işaretlenmiş kuyucuk koordinatları (yer gerçeği)
 -- Sorumlu: Ali

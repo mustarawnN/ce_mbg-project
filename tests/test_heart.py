@@ -1,2 +1,2 @@
 # Kalp modülü testleri: ısı haritasının kalbi bulması, otomatik ROI ve sinyal çıkarma.
-# Sorumlu: Vahit
+# Sorumlu: Mustafa

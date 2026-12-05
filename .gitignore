@@ -1,3 +1,46 @@
 # Git'e yüklenmeyecek dosyalar.
-# Videolar ve veritabanı (data/ klasörü), Python önbellek dosyaları (__pycache__),
-# sanal ortam (.venv), üretilen PDF raporlar ve editör ayar dosyaları.
+
+# --- Veriler (videolar ortak Drive klasöründe tutulur) ---
+# Klasör yapısı korunsun diye .gitkeep dosyaları yüklenir, içerik yüklenmez.
+data/**
+!data/**/
+!data/**/.gitkeep
+*.mp4
+*.avi
+*.mov
+*.mkv
+*.MOV
+*.MP4
+
+# --- Veritabanı ve üretilen çıktılar ---
+*.db
+*.sqlite
+*.sqlite3
+reports/
+*.pdf
+!docs/**/*.pdf
+
+# --- Python ---
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.coverage
+htmlcov/
+.ipynb_checkpoints/
+
+# --- Sanal ortam ---
+.venv/
+venv/
+env/
+
+# --- Gizli ayarlar ---
+.env
+.streamlit/secrets.toml
+
+# --- Editör ve işletim sistemi ---
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+desktop.ini

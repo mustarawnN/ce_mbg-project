@@ -1,4 +1,21 @@
-# Projenin kullandığı Python kütüphanelerinin listesi ve sürümleri.
+# Projenin kullandığı Python kütüphaneleri.
 # Kurulum: pip install -r requirements.txt
-# opencv-python, numpy, scipy, scikit-image, pandas, matplotlib, plotly, fpdf2, streamlit, pytest
-# Not: FFmpeg pip ile gelmez, sisteme ayrıca kurulmalıdır.
+# Not: FFmpeg pip ile gelmez, sisteme ayrıca kurulmalıdır (README'ye bakın).
+
+# Görüntü işleme ve sayısal hesap
+opencv-python>=4.10
+numpy>=2.0
+scipy>=1.14
+scikit-image>=0.24
+
+# Veri, grafik ve rapor
+pandas>=2.2
+matplotlib>=3.9
+plotly>=5.24
+fpdf2>=2.8
+
+# Web arayüzü
+streamlit>=1.40
+
+# Test
+pytest>=8.0
