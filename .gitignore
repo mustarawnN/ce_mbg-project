@@ -1,0 +1,3 @@
+# Git'e yüklenmeyecek dosyalar.
+# Videolar ve veritabanı (data/ klasörü), Python önbellek dosyaları (__pycache__),
+# sanal ortam (.venv), üretilen PDF raporlar ve editör ayar dosyaları.

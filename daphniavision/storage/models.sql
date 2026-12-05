@@ -1,0 +1,6 @@
+-- Veritabanı tablo şeması.
+-- series: deney serileri
+-- videos: yüklenen videolar ve deney bilgileri (madde, doz, sıcaklık, yaş, bekleme süresi...)
+-- results: analiz sonuçları (BPM, atım sayısı, ritim metrikleri, güvenilirlik)
+-- manual_counts: doğrulama için MBG ekibinin elle saydığı atımlar
+-- Sorumlu: Ali
