@@ -286,10 +286,12 @@ sınırlamaların açıkça anlatılması.
 ==========================================================================
 
   1. Elle sayım CSV formatına onay (Aşama 1).
-  2. Kalp çekim standardına uyum (README): 60 FPS, 20 sn, otomatik
-     pozlama/odak kapalı, canlı yan pozisyonda, kalp kadrajın ortasında.
+  2. Kalp çekim standardına uyum: docs/kalp_videosu_cekim_rehberi.txt
+     (en az 30 FPS sabit, en az 20 sn / mümkünse 60 sn, otomatik ayarlar
+     kapalı, aynı objektif, canlı yan pozisyonda, kalp kadrajın ortasında,
+     orijinal dosya).
   3. Her video için deney bilgileri: madde, doz, sıcaklık, sabitleme
-     sonrası bekleme süresi.
+     sonrası bekleme süresi ve rehberdeki diğer alanlar.
   4. Asıl deneyden önce 3-5 deneme videosu; çekim ayarlarındaki sorunlar
      erkenden görülsün.
   5. Soru: Etanol yüksek dozda kalbi 30 BPM'in altına düşürebilir mi?

@@ -182,10 +182,16 @@ Ortak sorumluluklar:
 
 **Kalp videosu (mikroskop)**
 
+Ayrıntılı rehber, gerekçeleri ve kontrol listesiyle: [docs/kalp_videosu_cekim_rehberi.txt](docs/kalp_videosu_cekim_rehberi.txt)
+
 - En az **30 FPS** (tercihen 60), sabit kare hızı
-- **20 saniye** kayıt
-- Otomatik pozlama ve otomatik odak **kapalı**, sabit ışık
-- Canlı yan (lateral) pozisyonda, kalp kadrajın ortasında
+- En az **20 saniye**, mümkünse **60 saniye** kayıt (20 sn ±3 BPM, 60 sn ±1 BPM)
+- Otomatik pozlama, otomatik odak ve otomatik beyaz dengesi **kapalı**; sabit, titremeyen ışık
+- Bütün videolarda **aynı objektif** (referans videolar 20×); kalp kadraj genişliğinin en az ~1/5'i
+- Canlı sabitlenmiş, yan (lateral) pozisyonda, kalp kadrajın ortasında; odak kalbin duvarında
+- Sabitleme sonrası bekleme süresi her videoda aynı; sıcaklık sabit ve not edilmiş
+- Kayıt sırasında mikroskoba / lama dokunulmaz
+- **Orijinal dosya** gönderilir: kesilmez, düzenlenmez; WhatsApp ile değil Drive / USB ile
 
 **Yüzme videosu (24 kuyucuklu plaka)**
 
@@ -196,7 +202,7 @@ Ortak sorumluluklar:
 - Kuyucuklar tam dolu (menisküs gölgesini azaltmak için), kuyucuk başına bir canlı
 - Doğrulama için ayrıca **boş (yalnızca su dolu) plaka** videoları çekilir (REQ-03)
 
-**Her video için** deney bilgileri: madde, doz, sıcaklık, yaş/boy, sabitleme sonrası bekleme süresi; yüzme videolarında kuyucuk–doz eşleşmesi (plaka şeması)
+**Her video için** deney bilgileri: dosya adı, tarih, çeken kişi, grup (kontrol/deney), madde ve doz (birimiyle), maddede kalma süresi, sıcaklık, yaş/boy, sabitleme yöntemi ve sonrası bekleme süresi, objektif/kamera/FPS, tekrar no, not; yüzme videolarında kuyucuk–doz eşleşmesi (plaka şeması)
 
 
 

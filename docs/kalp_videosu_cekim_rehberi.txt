@@ -1,0 +1,175 @@
+KALP VİDEOSU ÇEKİM REHBERİ
+DaphniaVision - Takım 19
+Kimden: Vahit ve Mustafa (kalp hattı)
+Kime: MBG ekibi
+
+Merhaba,
+Program kalp atışını, kalbin parlaklığının videoda nasıl değiştiğine
+bakarak ölçüyor. Bu yüzden videodaki her istenmeyen değişim (ışığın
+oynaması, kameranın kendi ayarını değiştirmesi, lamın kıpırdaması) kalp
+atışına karışıyor. Aşağıda, çekim yapmadan önce nelere dikkat etmeniz
+gerektiğini ve her birinin nedenini yazdık.
+
+Elimizdeki 19 kontrol videosunu ("LPlanLens20x Control") programdan
+geçirdik. Kontrol 1 ve Kontrol 15 çok iyi sonuç verdi (61,6 ve 68,3 BPM,
+güvenilirlik tam puan). Yeni videolar bunlar gibi olursa sorun yaşamayız.
+
+
+==========================================================================
+1. KAMERA VE VİDEO AYARLARI
+==========================================================================
+
+1.1  Kare hızı: en az 30 FPS, tercihen 60 FPS, SABİT
+-----------------------------------------------------
+  - 30 FPS ile dakikada 540 atıma kadar ölçebiliyoruz; bu yeterli.
+  - Kare hızı kayıt boyunca değişmemeli. Bazı telefonlar ve kameralar
+    ışık azalınca kare hızını kendiliğinden düşürür. Bu olursa BPM
+    yanlış çıkar. Kameranın ayarlarında "sabit kare hızı" varsa açın.
+
+1.2  Süre: en az 20 saniye, mümkünse 60 saniye
+----------------------------------------------
+  - Kayıt ne kadar uzunsa sonuç o kadar hassas:
+        20 saniye -> hata payı yaklaşık +-3 BPM
+        60 saniye -> hata payı yaklaşık +-1 BPM
+  - Örnek: Kontrol 7 videosunun ilk 20 saniyesinde güvenilirlik 0,59
+    çıktı, 66 saniyenin tamamında 1,00 çıktı.
+  - 10 saniyeden kısa videolarda program uyarı verir.
+
+1.3  Pozlama, odak ve beyaz dengesi: ELLE ve SABİT
+--------------------------------------------------
+  - Otomatik pozlama, otomatik odak ve otomatik beyaz dengesi KAPALI
+    olmalı. Çekimden önce elle ayarlayın, kayıt sırasında dokunmayın.
+  - Neden: Otomatik pozlama görüntünün parlaklığını kendiliğinden
+    değiştirir. Biz kalbi tam olarak parlaklık değişiminden ölçüyoruz;
+    kameranın yaptığı değişim kalp atışı sanılabilir.
+
+1.4  Büyütme: bütün videolarda AYNI objektif
+--------------------------------------------
+  - Referans videolarda 20x objektif kullanılmış; aynısı uygundur.
+  - Kalp, kadraj genişliğinin en az yaklaşık beşte birini kaplamalı.
+    Program görüntüyü hızlı çalışmak için küçültüyor; kalp çok küçük
+    görünürse küçültmeden sonra kaybolur.
+  - Bir deneydeki bütün videolar aynı büyütmeyle çekilmeli; yoksa
+    gruplar birbiriyle karşılaştırılamaz.
+
+1.5  Işık: sabit ve titremeyen
+------------------------------
+  - Kayıt sırasında ışık ayarına dokunmayın.
+  - Mümkünse titremeyen (DC beslemeli) mikroskop ışığı kullanın; oda
+    ışığının görüntüye yansımasından kaçının.
+
+1.6  Kayıt sırasında hiçbir şeye dokunmayın
+-------------------------------------------
+  - Mikroskoba, masaya ve lama dokunulmamalı.
+  - Görüntü titrerse arka plandaki doku da "atıyormuş" gibi görünür ve
+    program kalbi bulmakta zorlanır (sentetik videolarla test ettik).
+
+1.7  Dosyayı olduğu gibi gönderin
+---------------------------------
+  - Kameranın kaydettiği ORİJİNAL dosyayı gönderin: kesmeyin,
+    düzenlemeyin, yeniden kaydetmeyin.
+  - WhatsApp, Telegram gibi uygulamalarla GÖNDERMEYİN. Bu uygulamalar
+    videoyu sıkıştırır ve kare hızını değiştirebilir. Google Drive veya
+    USB bellek kullanın.
+
+
+==========================================================================
+2. CANLI VE KADRAJ
+==========================================================================
+
+  - Canlı kımıldamayacak şekilde sabitlenmeli. Yöntem sizin kararınız;
+    yalnız bütün videolarda aynı yöntem kullanılmalı.
+  - Canlı yan (lateral) pozisyonda olmalı, kalp kadrajın ortasında.
+    Kontrol 1 videosu iyi bir örnek: kalp net, kenarları belirgin.
+  - Odak kalbin kenarına (duvarına) ayarlanmalı. Programın kalbi en iyi
+    gördüğü yer kalbin kasılırken hareket eden duvarı.
+  - Kadrajda başka canlı olmamalı. Göz ve bacakların görünmesi sorun
+    değil; program onları kalpten ayırabiliyor. Ama kalp, kadrajdaki en
+    büyük hareketli yapı olmalı.
+  - Sabitlemeden sonra çekime başlamadan önce beklenen süre her videoda
+    aynı olmalı (ör. 5 dakika). Hayvan sabitlenince strese girer; kalp
+    hızı ilk dakikalarda değişebilir.
+  - Sıcaklık sabit tutulmalı ve her video için not edilmeli. Kalp hızı
+    sıcaklığa çok duyarlıdır; birkaç derecelik fark, maddenin etkisinden
+    daha büyük bir değişim yaratabilir.
+
+
+==========================================================================
+3. HER VİDEO İÇİN TUTULACAK BİLGİLER
+==========================================================================
+
+Bu bilgiler sitedeki forma girilecek ve rapora yazılacak. Eksik olursa
+sonuçları gruplara (kontrol, doz 1, doz 2 ...) ayıramayız.
+
+  Bilgi                                   Örnek
+  --------------------------------------  ------------------------------
+  Dosya adı / video kimliği               etanol_d2_c03.mp4
+  Tarih ve çeken kişi                     2026-12-15, Ayşe
+  Grup                                    kontrol / deney
+  Madde ve doz (birimiyle birlikte)       etanol, %1 (v/v)
+  Maddede kalma süresi                    30 dk
+  Sıcaklık                                21 °C
+  Canlının yaşı veya boyu                 ~7 gün / 2,1 mm
+  Sabitleme yöntemi                       ...
+  Sabitleme sonrası bekleme süresi        5 dk
+  Objektif, kamera, FPS                   20x, ..., 30 FPS
+  Tekrar no / birey no                    3
+  Not                                     "10. saniyede hafif kıpırdadı"
+
+Dosya adlandırma: Önceden bir kural belirlerseniz (örneğin
+madde_doz_tekrar.mp4), dosyaları bu bilgilerle eşleştirmek kolaylaşır.
+Bilgileri bir Excel / CSV dosyasında, her satırda bir video olacak
+şekilde tutabilirsiniz.
+
+
+==========================================================================
+4. DOĞRULAMA İÇİN ELLE SAYIM
+==========================================================================
+
+Programın doğru ölçtüğünü kanıtlamak için videoların bir kısmında kalp
+atımlarını elle saymanız gerekiyor. Önerdiğimiz CSV biçimi:
+
+  video_id, sayan_kisi, baslangic_s, bitis_s, atim_sayisi, not
+
+  Örnek satır:
+  etanol_d2_c03, Ayşe, 0, 20, 21, "son 3 sn biraz bulanık"
+
+  - baslangic_s / bitis_s: videonun kaçıncı saniyesinden kaçıncı
+    saniyesine kadar sayıldı.
+  - Mümkünse her video İKİ KİŞİ tarafından, birbirinden habersiz
+    sayılsın. Böylece elle saymanın kendi hata payını da görürüz.
+  - Videoyu yavaşlatarak saymak serbest.
+
+Bu biçim size uygun mu? Değiştirmek istediğiniz bir şey varsa bize
+yazın.
+
+
+==========================================================================
+5. ASIL DENEYDEN ÖNCE
+==========================================================================
+
+  1. Önce 3-5 deneme videosu çekip bize gönderin. Programdan geçirip
+     "kalp bulundu mu, sonuç ne kadar güvenilir" diye geri bildirim
+     veririz. Ayarlarda bir sorun varsa 50 video çekildikten sonra değil,
+     en başta yakalanır.
+
+  2. Sizden bir bilgi rica ediyoruz: Yüksek dozda etanol (veya
+     kullanacağınız başka bir madde) kalbi dakikada 30 atımın altına
+     düşürebilir mi? Düşürebiliyorsa programın ayarını buna göre
+     değiştirmemiz gerekiyor. Referans videolardaki kalpler dakikada
+     30-70 atım arasında.
+
+
+==========================================================================
+KISA KONTROL LİSTESİ (çekimden hemen önce)
+==========================================================================
+
+  [ ] Kare hızı en az 30 FPS ve sabit
+  [ ] Otomatik pozlama / odak / beyaz dengesi kapalı
+  [ ] Objektif önceki videolarla aynı
+  [ ] Canlı sabit, yan pozisyonda, kalp kadrajın ortasında ve net
+  [ ] Sabitleme sonrası bekleme süresi doldu
+  [ ] Sıcaklık not edildi
+  [ ] En az 20 saniye (mümkünse 60) kayıt; kayıt sırasında dokunma yok
+  [ ] Deney bilgileri tabloya yazıldı
+  [ ] Dosya orijinal hâliyle Drive / USB ile gönderildi
