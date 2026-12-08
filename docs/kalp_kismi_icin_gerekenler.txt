@@ -1,0 +1,153 @@
+KALP KISMI İÇİN GEREKENLER
+DaphniaVision - Takım 19
+Kimden: Vahit ve Mustafa (kalp hattı)
+Kime: Ali (sistem, ön işleme, altyapı)
+
+Ali selam,
+Kalp analizi bizim kodumuzda yapılıyor ama senin hazırladığın videonun
+üzerinde çalışıyor. Aşağıda senden neye ihtiyacımız olduğunu, hangi sırayla
+gerektiğini ve nedenini yazdık. Hepsini hemen yapman gerekmiyor; en önemlisi
+1. bölüm, çünkü onda anlaşmadan iki taraf birleşemez.
+
+
+==========================================================================
+1. HEMEN GEREKENLER (bunlarda birlikte karar vermemiz lazım)
+==========================================================================
+
+1.1  schemas.py -> PreprocessedVideo veri yapısı
+--------------------------------------------------
+Senin koddan bizim koda geçen "paket" bu. İçinde şunlar olmalı:
+
+  - Kareler
+      Gri tonlu, boyutu (kare sayısı, yükseklik, genişlik) olan bir NumPy dizisi.
+      Isı haritası ve kalp sinyali doğrudan bununla hesaplanıyor.
+
+  - Her karenin gerçek zaman damgası (saniye)
+      Telefonlar bazen değişken kare hızıyla (VFR) kayıt yapıyor (RSK-03).
+      Sabit FPS varsayarsak BPM hep biraz kayık çıkar. Gerçek zamanları
+      kullanırsak bu sorun olmaz.
+
+  - FPS, süre, çözünürlük
+      BPM hassasiyeti kaydın süresine bağlı
+      (20 sn kayıt -> 1/20 = 0,05 Hz = 3 BPM çözünürlük).
+
+  - Kalite bayrakları (ayrıntısı 2.3'te)
+
+schemas.py senin dosyan olduğu için bunu beraber yazalım. HeartSignal ve
+HeartMetrics yapılarının içeriğini biz önereceğiz, sen dosyaya eklersin.
+
+
+1.2  BELLEK SORUNU (önemli)
+---------------------------
+Kalp videosu: 1080p, 60 FPS, 20 saniye = 1200 kare.
+Bunu küçültmeden belleğe almak yaklaşık 2,5 GB yer tutuyor.
+
+Şu seçeneklerden birinde anlaşmamız lazım:
+  a) Okuma fonksiyonu bir "küçültme oranı" parametresi alsın
+     (ör. yarıya küçültmek belleği 4'te 1'e indirir)
+  b) Kareleri hepsini birden değil, parça parça veren bir okuyucu
+  c) Görüntünün sadece belirli bir bölgesini kırpma seçeneği
+
+
+1.3  preprocessing/video_io.py -> video okuma
+---------------------------------------------
+  - FFmpeg ile videoyu sabit kare hızlı H.264 .mp4 dosyasına çevirmeli.
+  - Kareleri ve gerçek zaman damgalarını döndürmeli.
+
+Sen bu modülü bitirene kadar biz geçici olarak cv2.VideoCapture ile kendi
+okuyucumuzu kullanacağız. O yüzden şimdilik senden istediğimiz sadece şu:
+fonksiyonların adı ve ne döndüreceği konusunda anlaşalım. Kodun kendisi
+sonra gelebilir; sen bitirince geçici okuyucuyu çıkarıp seninkini kullanırız.
+
+
+==========================================================================
+2. GERÇEK VİDEOLARLA ÇALIŞMAYA BAŞLAYINCA GEREKENLER
+==========================================================================
+
+2.1  preprocessing/stabilize.py -> görüntü sabitleme
+----------------------------------------------------
+Canlı kayarsa kalp bölgesinin parlaklığı değişir ve bu sahte bir "kalp
+atışı" gibi görünür (RSK-02). Sabitleme bu yüzden önemli.
+
+DİKKAT: Sabitleme tüm görüntüyü birlikte kaydırıp döndürerek yapılmalı
+(global hizalama: phaseCorrelate veya findTransformECC uygun).
+Bölge bölge hizalayan yöntemler (ör. yerel optik akışla düzeltme) kalbin
+kendi kasılmasını da "düzeltip" ölçmek istediğimiz sinyali silebilir.
+
+
+2.2  preprocessing/enhance.py -> CLAHE (kontrast iyileştirme)
+-------------------------------------------------------------
+DİKKAT: CLAHE görüntüyü küçük karelere bölüp her birinin parlaklığını ayrı
+ayrı ayarlıyor. Kalp attıkça o bölgenin parlaklık dağılımı değiştiği için
+CLAHE atımın şiddetini bastırabilir.
+
+İsteğimiz:
+  - CLAHE açılıp kapatılabilen bir seçenek olsun.
+  - CLAHE'li görüntüyü ısı haritası ve ekranda gösterim için kullanalım.
+  - BPM sinyalini CLAHE'siz (sadece sabitlenmiş) görüntüden çıkaralım.
+
+
+2.3  preprocessing/quality.py -> kalite bayrakları
+--------------------------------------------------
+Video için tek bir "iyi / kötü" değeri yerine HER KARE için ayrı bayrak
+olmalı:
+  - bulanık mı
+  - çok karanlık / çok parlak mı
+  - canlı kadrajdan kaçmış mı
+
+Video için genel uyarılar da olsun:
+  - FPS düşük mü
+  - kayıt çok mu kısa
+
+Neden: Kötü kareleri sinyalden çıkarabilelim ve sonucun güvenilirlik
+skorunu (quality_score.py) bu bayraklarla hesaplayabilelim.
+
+
+==========================================================================
+3. ENTEGRASYON AŞAMASINDA GEREKENLER
+==========================================================================
+
+pipeline.py
+  Kalp analizinin adım sırası:
+  ön işleme -> kalp bölgesi (ROI) -> sinyal -> BPM.
+  Ayrıca sitedeki ilerleme çubuğuna bilgi gönderen mekanizma.
+
+app/pages/1_Video_Yukle.py
+  Analiz türü seçimi ("Kalp") ve deney bilgisi formu:
+  madde, doz, kontrol mü, sıcaklık, sabitleme sonrası bekleme süresi.
+
+storage/ (veritabanı)
+  - Sonuçlar tablosunda bizim çıktılarımız için sütunlar:
+    BPM, atım sayısı, ritim metrikleri, güvenilirlik skoru.
+  - MBG'nin elle saydığı atımlar için manual_counts tablosu
+    (doğrulama sonuçları burada kalıcı olarak tutulacak).
+
+reporting/ (PDF)
+  PDF'te kalp bölümünün yeri. Grafikleri biz hazırlayıp veririz,
+  sen rapora yerleştirirsin.
+
+config.py
+  Dosyanın genel düzeni. Kalp ayarlarını (frekans bandı, eşikler)
+  biz ekleyeceğiz.
+
+
+==========================================================================
+4. BİZİM SANA VERECEKLERİMİZ
+==========================================================================
+
+  - HeartSignal ve HeartMetrics yapılarının alanları
+  - Sonuç sayfası ve PDF için grafik fonksiyonları
+  - Kalp ayarlarının config.py'deki adları
+
+
+==========================================================================
+ÖZET: İLK KONUŞMADA KARAR VERMEMİZ GEREKENLER
+==========================================================================
+
+  1. PreprocessedVideo: kareler, zaman damgaları, FPS, kalite bayrakları
+  2. Bellek: küçültme mi, parça parça okuma mı, kırpma mı
+  3. Video okuma fonksiyonunun adı ve ne döndürdüğü
+  4. CLAHE'nin isteğe bağlı olması, sabitlemenin global yapılması
+
+İlk üçünde anlaşırsak hemen kodlamaya başlayabiliriz.
+Teşekkürler!

@@ -1,0 +1,315 @@
+KALP HATTI VE DOĞRULAMA - YOL HARİTASI
+DaphniaVision - Takım 19
+Ekip: Vahit, Mustafa
+
+Kapsam:
+  Mikroskop videosundan kalp atım hızı (BPM), atım sayısı ve ritim
+  metriklerinin çıkarılması; sonuçların MBG ekibinin elle sayımıyla
+  doğrulanması.
+
+İlgili gereksinimler ve riskler:
+  REQ-04  Pearson r >= 0,90 ve hata <= 10 BPM
+  REQ-05  Analiz hızlı olmalı
+  RSK-02  Vücut kayması
+  RSK-03  Değişken kare hızı (VFR)
+  RSK-04  Gerçek videoların gecikmesi
+
+
+==========================================================================
+0. TEMEL FİKİR: KALP ATIŞI NEDEN VİDEODAN ÖLÇÜLEBİLİR?
+==========================================================================
+
+Daphnia şeffaf bir canlı. Kalp kasıldığında kalbin olduğu bölgedeki
+pikseller düzenli olarak koyulaşıp açılır. Bu bölgenin ortalama
+parlaklığını kare kare yazarsak tek boyutlu bir zaman sinyali elde ederiz.
+
+Kalp dakikada 240 kez atıyorsa bu sinyal saniyede 4 kez iner çıkar (4 Hz).
+Yani sinyalin frekansını bulmak = BPM'i bulmak.
+
+  Video -> kalp nerede? -> o bölgenin parlaklığı -> filtre -> frekans/tepeler -> BPM, ritim
+           heart/heatmap   heart/signal_extract      analysis/  analysis/bpm
+           heart/roi                                 filtering  analysis/rhythm
+
+Hattın iki yarısı tek bir veri yapısıyla birbirinden ayrılır: HeartSignal
+(zaman sinyali + zaman damgaları + ROI). Görüntü tarafı bu yapıyı üretir,
+sinyal tarafı kullanır. Bu sınırı en başta sabitlersek iki taraf birbirini
+beklemeden aynı anda geliştirilebilir.
+
+
+==========================================================================
+1. BAĞIMLILIK
+==========================================================================
+
+Ali'nin preprocessing/ modülü (FFmpeg, sabitleme) henüz yok. Beklememek
+için ilk aşamada videoyu doğrudan cv2.VideoCapture ile okuyan geçici bir
+yardımcı kullanılır. Ali'nin modülü gelince onunla değiştirilir.
+(Ali'den istenenler: docs/kalp_kismi_icin_gerekenler.txt)
+
+
+==========================================================================
+2. AŞAMALAR
+==========================================================================
+
+--------------------------------------------------------------------------
+AŞAMA 1 - SÖZLEŞME VE AYARLAR
+--------------------------------------------------------------------------
+
+[1] HeartSignal ve HeartMetrics veri yapılarını yazmak (dataclass)
+    Dosya : daphniavision/schemas.py
+    Neden : Modüller arası sözleşmeler tek yerde durur.
+            Ali'nin dosyası olduğu için onunla birlikte yazılır.
+
+[2] Kalp ayarlarını eklemek
+    - frekans bandı 2,0-9,0 Hz (120-540 BPM)
+    - filtre derecesi
+    - asgari FPS, kayıt süresi
+    - ısı haritası küçültme oranı
+    Dosya : daphniavision/config.py
+    Neden : Sabit sayılar koda gömülmez; bir eşiği değiştirmek için
+            tek bir yere bakılır.
+
+[3] Elle sayım CSV formatını MBG ile kararlaştırmak
+    Dosya : data/ground_truth/
+    Neden : Doğrulama betiği bu formatı okuyacak; format sonradan
+            değişirse betik bozulur.
+
+    Önerilen elle_sayim.csv sütunları:
+      video_id, sayan_kisi, baslangic_s, bitis_s, atim_sayisi, not
+
+    BPM'i MBG hesaplamaz; betik şu formülle hesaplar:
+      atim_sayisi / (bitis_s - baslangic_s) * 60
+    Böylece elle hesap hatası olmaz.
+
+Bitti sayılır:
+  "from daphniavision.schemas import HeartSignal, HeartMetrics" çalışıyor;
+  config.py'de kalp ayarları var.
+
+
+--------------------------------------------------------------------------
+AŞAMA 2 - SENTETİK VERİ VE TESTLER
+--------------------------------------------------------------------------
+
+Gerçek video yokken kodun doğru çalıştığını nasıl bileceğiz?
+Cevabını bildiğimiz yapay veri üreterek.
+
+[1] Sentetik sinyal
+    Bilinen BPM'de sinüs + gürültü + yavaş kayma (drift)
+    + isteğe bağlı atlanan atım.
+    Dosya : tests/conftest.py
+    Neden : Filtre ve BPM kodu "240 BPM verdim, 240 +/- 3 buldu mu?"
+            diye test edilir.
+
+[2] Sentetik video
+    Gürültülü arka planda bilinen frekansta parlaklığı değişen bir elips
+    (kalp) + farklı frekansta hareket eden koyu bir leke (göz).
+    Dosya : tests/conftest.py
+    Neden : Isı haritasının gözü değil kalbi bulduğu test edilir
+            (kullanıcıların gözü kalple karıştırma riski).
+
+[3] Testleri koddan önce yazmak
+    Dosya : tests/test_heart.py, tests/test_analysis.py
+    Neden : Hedef baştan belli olur; kod yazılınca testin geçip
+            geçmediğine bakılır.
+
+Not: conftest.py, pytest'in bütün test dosyalarıyla otomatik paylaştığı
+dosyadır. Sentetik veri bir kez yazılır, iki taraf da kullanır.
+
+Bitti sayılır:
+  pytest çalışıyor; henüz yazılmamış fonksiyonların testleri atlanıyor (skip).
+
+
+--------------------------------------------------------------------------
+AŞAMA 3 - SİNYAL TARAFI
+--------------------------------------------------------------------------
+
+[3.1] Trend kaldırma                         analysis/filtering.py
+      Işık yavaşça değişirse sinyal de yavaşça kayar; bu, FFT'de 0 Hz
+      civarında sahte bir tepe üretir.
+
+[3.2] Band geçiren filtre                    analysis/filtering.py
+      Butterworth, 2-9 Hz, filtfilt ile (fazı kaydırmaz, tepe zamanları
+      bozulmaz). Vücut kayması (< 2 Hz) ve kamera gürültüsü (> 9 Hz)
+      atılır (RSK-02).
+
+[3.3] Frekanstan BPM                         analysis/bpm.py
+      FFT'nin en güçlü tepesi = kalp frekansı.
+      20 sn kayıtta çözünürlük 0,05 Hz = 3 BPM. Tepenin çevresinde
+      parabolik ara değerleme ile daha hassas sonuç bulunur.
+
+[3.4] Tepelerden atım sayısı                 analysis/bpm.py
+      scipy.signal.find_peaks; tepeler arası asgari mesafe BPM'den
+      hesaplanır. Atım sayısı ve atım zamanları ritim için gerekir.
+      İki yöntemin (FFT ve tepe sayımı) uyuşması da güvenilirlik
+      göstergesidir.
+
+[3.5] Ritim metrikleri                       analysis/rhythm.py
+      Atımlar arası süreler -> ortalama, SD, CV, RMSSD.
+      Ortalamanın ~1,5 katından uzun aralık = duraksama / atlanan atım.
+      Kafein ve etanol ritmi bozabilir; sadece BPM yetmez.
+
+[3.6] Güvenilirlik skoru                     analysis/quality_score.py
+      Spektral tepe keskinliği, SNR, FFT ile tepe sayımı arasındaki
+      fark ve Ali'nin video kalite bayrakları -> 0-1 arası skor.
+      Skor düşükse sitede "elle kontrol edin" uyarısı çıkar.
+
+Bitti sayılır:
+  Sentetik sinyallerde 120-540 BPM aralığında hata <= 3 BPM;
+  drift ve gürültü eklenince de geçiyor.
+
+
+--------------------------------------------------------------------------
+AŞAMA 4 - GÖRÜNTÜ TARAFI
+--------------------------------------------------------------------------
+
+[4.1] Geçici video okuyucu                   heart/ içinde yardımcı fonksiyon
+      Ali'nin modülünü beklememek için. Videoyu gri tonlu NumPy dizisine
+      çevirir, gerçek zaman damgalarını alır (RSK-03).
+
+[4.2] Isı haritası                           heart/heatmap.py
+      Her pikselin parlaklık zaman serisine FFT uygulanır;
+      kalp bandındaki enerji / toplam enerji -> kalp parlak görünür.
+      Önce görüntü küçültülür (ör. 1/8): 1080p'de 1200 kare,
+      ondalıklı sayıya (float32) çevrilince ~10 GB bellek ister.
+
+[4.3] Otomatik ROI                           heart/roi.py
+      Isı haritasını eşikle -> morfolojik temizlik -> en büyük bileşen
+      = kalp maskesi. Başarısız olursa kullanıcının çizdiği daireden
+      maske üretilir.
+
+[4.4] Sinyal çıkarma                         heart/signal_extract.py
+      Temel yöntem: ROI içi ortalama parlaklık. Sonra kare farkı ve
+      optik akış eklenir; en yüksek SNR'li olan seçilir.
+
+Bitti sayılır:
+  Sentetik videoda ROI gözün değil kalbin üzerine düşüyor; çıkarılan
+  sinyal sinyal tarafının koduna verilince doğru BPM çıkıyor.
+
+
+--------------------------------------------------------------------------
+AŞAMA 5 - GERÇEK VİDEOLARLA İLK DENEME
+--------------------------------------------------------------------------
+
+MBG videoları gecikirse açık veriyle başlanır (RSK-04): makale ekleri,
+Zenodo / Figshare'deki Daphnia kalp videoları. Videonun kaynağı ve
+lisansı docs/ altına not edilir.
+
+Bu aşamada sentetik veride görünmeyen sorunlar çıkar: odak kayması,
+antenlerin oynaması, ışık titremesi, sıkıştırma bozulmaları.
+config.py'deki ayarlar burada gerçek verilere göre düzeltilir.
+
+Bitti sayılır:
+  En az 5 gerçek videoda BPM, gözle yapılan hızlı bir sayımla kabaca uyuşuyor.
+
+
+--------------------------------------------------------------------------
+AŞAMA 6 - ENTEGRASYON VE SAYFA
+--------------------------------------------------------------------------
+
+[1] Kalp kolunu ana akışa bağlamak
+    daphniavision/pipeline.py  (Ali'nin dosyası; onunla birlikte)
+
+[2] Geçici okuyucuyu Ali'nin preprocessing/ modülüyle değiştirmek
+    heart/
+
+[3] Sonuç sayfası: BPM / atım / ritim kartları, sinyal ve spektrum
+    grafikleri, güvenilirlik uyarısı
+    app/pages/3_Kalp_Sonucu.py
+
+[4] Isı haritası üzerinde ROI gösterimi, elle ROI düzeltme, kalbin
+    yerini gösteren referans görüntü
+    app/components/  (sayfadan ayrı bileşen; sayfa dosyası kalabalıklaşmaz)
+
+[5] Rapor grafiklerini hazırlamak
+    reporting/plots.py için fonksiyonlar (Ali PDF'e yerleştirir)
+
+Bitti sayılır:
+  Sitede video yükle -> kalp analizi -> sonuç sayfası uçtan uca çalışıyor.
+
+
+--------------------------------------------------------------------------
+AŞAMA 7 - DOĞRULAMA
+--------------------------------------------------------------------------
+
+REQ-04'ün kanıtı burada üretilir.
+
+Elle sayım protokolü (MBG ile):
+  - Videolar yavaşlatılarak (ör. 0,25x) izlenir, belirli bir aralıktaki
+    (ör. 10 sn) atımlar sayılır.
+  - Kör sayım: sayan kişi yazılımın sonucunu görmez.
+  - Mümkünse her video iki kişi tarafından ayrı ayrı sayılır; iki sayım
+    arasındaki fark insanın kendi hata payını gösterir.
+
+Veri seti:
+  - En az 20-30 video.
+  - Kontrol + kafein + etanol dozları birlikte olmalı.
+    Neden: Pearson r, değerler geniş bir aralığa yayıldığında anlamlıdır.
+    Hepsi ~240 BPM olan videolarda yazılım çok iyi olsa bile r düşük
+    çıkabilir.
+
+scripts/validate.py ne hesaplar:
+  Pearson r
+    Gösterdiği : Yazılım ve insan birlikte artıp azalıyor mu
+    Hedef      : >= 0,90
+  Ortalama mutlak hata (MAE)
+    Gösterdiği : Ortalama kaç BPM yanılıyor
+    Hedef      : <= 10 BPM
+  Bland-Altman ortalama fark ve %95 sınırları
+    Gösterdiği : Yazılım sistematik olarak fazla/eksik mi sayıyor
+    Hedef      : ortalama fark ~ 0
+  Güvenilirlik skoru ile hata ilişkisi
+    Gösterdiği : Düşük skor gerçekten kötü sonuç mu
+    Hedef      : düşük skor <-> yüksek hata
+
+Hız: 20 sn'lik videonun analiz süresi ölçülür ve kaydedilir (REQ-05).
+
+Bitti sayılır:
+  Doğrulama tablosu ve Bland-Altman grafiği rapora girmeye hazır.
+
+
+--------------------------------------------------------------------------
+AŞAMA 8 - FİNAL
+--------------------------------------------------------------------------
+
+Demo videosunun seçilmesi, raporun kalp bölümü, sunumda hata payının ve
+sınırlamaların açıkça anlatılması.
+
+
+==========================================================================
+3. MBG EKİBİNDEN İSTENECEKLER (ERKENDEN)
+==========================================================================
+
+  1. Elle sayım CSV formatına onay (Aşama 1).
+  2. Kalp çekim standardına uyum (README): 60 FPS, 20 sn, otomatik
+     pozlama/odak kapalı, canlı yan pozisyonda, kalp kadrajın ortasında.
+  3. Her video için deney bilgileri: madde, doz, sıcaklık, sabitleme
+     sonrası bekleme süresi.
+  4. Asıl deneyden önce 3-5 deneme videosu; çekim ayarlarındaki sorunlar
+     erkenden görülsün.
+  5. Soru: Etanol yüksek dozda kalbi 120 BPM'in altına düşürebilir mi?
+     Düşürüyorsa 2 Hz'lik alt sınır aşağı çekilmeli.
+
+
+==========================================================================
+4. RİSKLER
+==========================================================================
+
+Canlı kayıyor, antenler oynuyor (RSK-02)
+  Belirti : Sinyalde yavaş dalga, yanlış tepe
+  Önlem   : Ali'nin sabitlemesi + 2 Hz alt sınır + güvenilirlik skoru
+
+Telefon değişken FPS ile kaydediyor (RSK-03)
+  Belirti : BPM sistematik olarak kayık
+  Önlem   : Gerçek kare zaman damgaları; FFmpeg ile sabit FPS'e çevirme
+
+ROI göze veya bağırsağa düşüyor
+  Belirti : Anlamsız BPM
+  Önlem   : Isı haritası kalp bandındaki enerjiye bakar; elle ROI
+            düzeltme; referans görüntü
+
+Gerçek videolar gecikiyor (RSK-04)
+  Belirti : Aşama 5 kayıyor
+  Önlem   : Sentetik veri + açık veri setleri
+
+Isı haritası çok yavaş / bellek yetmiyor
+  Belirti : Analiz dakikalar sürüyor
+  Önlem   : Görüntüyü küçültme, kalp çevresini kırpma, float32 kullanma
