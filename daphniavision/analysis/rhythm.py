@@ -25,5 +25,28 @@ def rhythm_metrics(
       Ortanca kullanılır çünkü duraksamalar ortalamayı büyütüp kendi tespitlerini zorlaştırır.
 
     En az 3 atım (2 aralık) yoksa ritim hesaplanamaz: None döndürür.
+
+    Not: Duraksama aralıkları ortalama, SD, CV ve RMSSD'ye DAHİLDİR. Ritmi bozan şey tam da
+    duraksamalardır; çıkarılsalar düzensiz bir kalp düzenli görünürdü.
     """
-    raise NotImplementedError("analysis.rhythm.rhythm_metrics")
+    beat_times = np.asarray(beat_times, dtype=np.float64)
+    if len(beat_times) < 3:
+        return None
+
+    ibi = np.diff(beat_times)                       # atımlar arası süreler (s)
+    mean_ibi = float(ibi.mean())
+    # Popülasyon standart sapması (ddof=0): elimizdeki aralıkların kendisini özetliyoruz,
+    # bir örneklemden büyük bir topluluğu tahmin etmiyoruz.
+    sd_ibi = float(ibi.std())
+    # RMSSD: ARDIŞIK aralıkların ne kadar zıpladığı. SD yavaş değişimi de (ör. kalbin giderek
+    # yavaşlaması) ölçer; RMSSD ise yalnız atımdan atıma düzensizliği.
+    rmssd = float(np.sqrt(np.mean(np.diff(ibi) ** 2)))
+    pause_count = int(np.sum(ibi > pause_factor * np.median(ibi)))
+
+    return RhythmMetrics(
+        mean_ibi_s=mean_ibi,
+        sd_ibi_s=sd_ibi,
+        cv=sd_ibi / mean_ibi,
+        rmssd_s=rmssd,
+        pause_count=pause_count,
+    )

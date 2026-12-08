@@ -60,7 +60,8 @@ AŞAMA 1 - SÖZLEŞME VE AYARLAR
             Ali'nin dosyası olduğu için onunla birlikte yazılır.
 
 [2] Kalp ayarlarını eklemek
-    - frekans bandı 2,0-9,0 Hz (120-540 BPM)
+    - frekans bandı 0,5-9,0 Hz (30-540 BPM; ilk taslakta 2,0 Hz'ti,
+      referans videolara göre indirildi)
     - filtre derecesi
     - asgari FPS, kayıt süresi
     - ısı haritası küçültme oranı
@@ -127,9 +128,10 @@ AŞAMA 3 - SİNYAL TARAFI
       civarında sahte bir tepe üretir.
 
 [3.2] Band geçiren filtre                    analysis/filtering.py
-      Butterworth, 2-9 Hz, filtfilt ile (fazı kaydırmaz, tepe zamanları
-      bozulmaz). Vücut kayması (< 2 Hz) ve kamera gürültüsü (> 9 Hz)
-      atılır (RSK-02).
+      Butterworth, 0,5-9 Hz, filtfilt ile (fazı kaydırmaz, tepe zamanları
+      bozulmaz). Vücut kayması (< 0,5 Hz) ve kamera gürültüsü (> 9 Hz)
+      atılır (RSK-02). Alt sınır referans videolara göre 2 Hz'ten 0,5 Hz'e
+      indirildi: bu videolarda kalp ~1 Hz atıyor.
 
 [3.3] Frekanstan BPM                         analysis/bpm.py
       FFT'nin en güçlü tepesi = kalp frekansı.
@@ -144,7 +146,9 @@ AŞAMA 3 - SİNYAL TARAFI
 
 [3.5] Ritim metrikleri                       analysis/rhythm.py
       Atımlar arası süreler -> ortalama, SD, CV, RMSSD.
-      Ortalamanın ~1,5 katından uzun aralık = duraksama / atlanan atım.
+      Ortancanın (median) 1,5 katından uzun aralık = duraksama / atlanan
+      atım. Ortalama değil ortanca: duraksamalar ortalamayı büyütüp kendi
+      tespitlerini zorlaştırır.
       Kafein ve etanol ritmi bozabilir; sadece BPM yetmez.
 
 [3.6] Güvenilirlik skoru                     analysis/quality_score.py
@@ -153,8 +157,9 @@ AŞAMA 3 - SİNYAL TARAFI
       Skor düşükse sitede "elle kontrol edin" uyarısı çıkar.
 
 Bitti sayılır:
-  Sentetik sinyallerde 120-540 BPM aralığında hata <= 3 BPM;
-  drift ve gürültü eklenince de geçiyor.
+  Sentetik sinyallerde 40-420 BPM aralığında hata 66,7 sn kayıtta
+  <= 1 BPM, 20 sn kayıtta <= 3 BPM; kayma ve gürültü eklenince de
+  geçiyor (tests/test_analysis.py).
 
 
 --------------------------------------------------------------------------
@@ -287,8 +292,10 @@ sınırlamaların açıkça anlatılması.
      sonrası bekleme süresi.
   4. Asıl deneyden önce 3-5 deneme videosu; çekim ayarlarındaki sorunlar
      erkenden görülsün.
-  5. Soru: Etanol yüksek dozda kalbi 120 BPM'in altına düşürebilir mi?
-     Düşürüyorsa 2 Hz'lik alt sınır aşağı çekilmeli.
+  5. Soru: Etanol yüksek dozda kalbi 30 BPM'in altına düşürebilir mi?
+     Düşürüyorsa 0,5 Hz'lik alt sınır aşağı çekilmeli. (Referans
+     videolarda kalp 30-70 BPM arasında; alt sınır bu yüzden 2 Hz'ten
+     0,5 Hz'e indirildi.)
 
 
 ==========================================================================
@@ -297,7 +304,9 @@ sınırlamaların açıkça anlatılması.
 
 Canlı kayıyor, antenler oynuyor (RSK-02)
   Belirti : Sinyalde yavaş dalga, yanlış tepe
-  Önlem   : Ali'nin sabitlemesi + 2 Hz alt sınır + güvenilirlik skoru
+  Önlem   : Ali'nin sabitlemesi + 0,5 Hz alt sınır + güvenilirlik skoru
+            (alt sınır düştüğü için yavaş kayma daha az eleniyor;
+            sabitleme ve skorun önemi arttı)
 
 Telefon değişken FPS ile kaydediyor (RSK-03)
   Belirti : BPM sistematik olarak kayık
