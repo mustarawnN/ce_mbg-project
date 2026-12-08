@@ -177,8 +177,10 @@ AŞAMA 4 - GÖRÜNTÜ TARAFI
       maske üretilir.
 
 [4.4] Sinyal çıkarma                         heart/signal_extract.py
-      Temel yöntem: ROI içi ortalama parlaklık. Sonra kare farkı ve
-      optik akış eklenir; en yüksek SNR'li olan seçilir.
+      Temel yöntem: ROI içi ortalama parlaklık. Yanına optik akış
+      (kalbin genişleyip daralması) eklenir; en yüksek SNR'li olan seçilir.
+      Kare farkı çıkarıldı: ortalama parlaklığın türevi olduğu için yeni
+      bilgi taşımıyor, mutlak hâli ise frekansı ikiye katlıyor.
 
 Bitti sayılır:
   Sentetik videoda ROI gözün değil kalbin üzerine düşüyor; çıkarılan

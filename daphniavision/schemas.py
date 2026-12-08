@@ -94,7 +94,7 @@ class HeartSignal:
     timestamps: np.ndarray        # (kare,) saniye; values ile aynı uzunlukta
     fps: float                    # nominal kare hızı
     roi_mask: np.ndarray          # (yükseklik, genişlik) bool; kalp bölgesi, kare çözünürlüğünde
-    method: str = "mean_intensity"  # "mean_intensity" | "frame_diff" | "optical_flow"
+    method: str = "mean_intensity"  # "mean_intensity" | "optical_flow" (bkz. heart/signal_extract.py)
     roi_source: str = "auto"      # "auto" (ısı haritası) | "manual" (kullanıcı çizdi)
     heatmap: np.ndarray | None = None   # (y, x) kalp bandı enerji oranı 0-1; gösterim için
     valid: np.ndarray | None = None     # (kare,) bool; False = bu karedeki değer güvenilmez
