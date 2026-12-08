@@ -1,0 +1,8 @@
+# Proje araç ayarları.
+
+[tool.pytest.ini_options]
+# Testler tests/ klasöründe aranır.
+testpaths = ["tests"]
+# "." -> testler daphniavision paketini import edebilsin (proje kökü)
+# "tests" -> testler synthetic.py gibi yardımcı dosyaları import edebilsin
+pythonpath = [".", "tests"]
