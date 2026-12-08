@@ -10,7 +10,7 @@
 
 import pytest
 
-from synthetic import make_heart_signal
+from synthetic import make_heart_signal, make_heart_video
 
 
 @pytest.fixture
@@ -27,3 +27,24 @@ def heart_signal_factory():
 def heart_signal():
     """Referans videolara benzeyen hazır sinyal: 30 FPS, 2000 kare, 63 BPM, gürültü + kayma."""
     return make_heart_signal()
+
+
+@pytest.fixture
+def heart_video_factory():
+    """İstenen ayarlarla yapay kalp videosu üreten fonksiyonu verir.
+
+    Kullanım:  def test_x(heart_video_factory):
+                   video = heart_video_factory(bpm=90, jitter_px=1.5, seed=4)
+    """
+    return make_heart_video
+
+
+@pytest.fixture(scope="session")
+def heart_video():
+    """Referans videoya benzeyen hazır video: 160x128, 30 FPS, 600 kare, 63 BPM, yavaş bozucu.
+
+    scope="session": video bütün test oturumunda BİR KEZ üretilir ve testler arasında paylaşılır
+    (her test için yeniden üretmek zaman kaybı). Bu yüzden testler bu videonun dizilerini
+    DEĞİŞTİRMEMELİ; değiştirecekse önce .copy() almalı.
+    """
+    return make_heart_video()
