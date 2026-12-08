@@ -5,3 +5,40 @@
 # kenar maskesi oranı (%10), beklenen canlı boyutu (piksel), azami yüzme hızı, donma hız eşiği
 # ve asgari donma süresi.
 # Sabit sayılar kodun içine gömülmez, buradan okunur.
+
+
+# ---------------------------------------------------------------------------
+# KALP ANALİZİ
+# ---------------------------------------------------------------------------
+
+# Kalp frekans bandı (Hz). 1 Hz = 60 BPM.
+# 2,0 Hz = 120 BPM, 9,0 Hz = 540 BPM.
+# Daphnia kalbi normalde ~4 Hz (240 BPM), kafeinle ~7 Hz'e (420 BPM) çıkabilir.
+# Bandın altı (vücut kayması, ışık değişimi) ve üstü (kamera gürültüsü) filtrelenir (RSK-02).
+HEART_BAND_HZ = (2.0, 9.0)
+
+# Butterworth band geçiren filtrenin derecesi.
+# Derece arttıkça bandın kenarları keskinleşir ama sinyal kenarlarında salınım artar.
+# filtfilt sinyali iki kez (ileri + geri) süzdüğü için etkin derece bunun iki katıdır.
+HEART_FILTER_ORDER = 4
+
+# Kayıt koşulları.
+# Nyquist kuralı: bir frekansı yakalamak için en az iki katı hızda örnekleme gerekir.
+# Bandın üst sınırı 9 Hz olduğu için asgari 18 FPS gerekir; 30 FPS güvenli alt sınırdır.
+HEART_MIN_FPS = 30
+HEART_RECOMMENDED_FPS = 60
+
+# Kayıt süresi (saniye). FFT çözünürlüğü = 1 / süre:
+# 20 sn -> 0,05 Hz = 3 BPM; 10 sn -> 0,1 Hz = 6 BPM.
+HEART_RECORD_SECONDS = 20
+HEART_MIN_RECORD_SECONDS = 10
+
+# Isı haritası hesaplanmadan önce görüntünün kaç kat küçültüleceği.
+# 1080p, 1200 kare, float32: küçültmeden ~10 GB; 8 kat küçültünce (240x135) ~155 MB.
+HEATMAP_DOWNSCALE = 8
+
+# Ritim: bir atım aralığı, ortalama aralığın bu katından uzunsa duraksama / atlanan atım sayılır.
+RHYTHM_PAUSE_FACTOR = 1.5
+
+# Güvenilirlik skoru (0-1) bu değerin altındaysa sitede "elle kontrol edin" uyarısı gösterilir.
+HEART_QUALITY_WARN_BELOW = 0.5

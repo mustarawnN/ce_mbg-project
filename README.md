@@ -199,7 +199,6 @@ Ortak sorumluluklar:
 **Her video için** deney bilgileri: madde, doz, sıcaklık, yaş/boy, sabitleme sonrası bekleme süresi; yüzme videolarında kuyucuk–doz eşleşmesi (plaka şeması)
 
 
-<img width="616" height="573" alt="image" src="https://github.com/user-attachments/assets/05561170-4d89-4248-b4f1-c83a01fb5d3b" />
 
 daphniavision/                      ← GitHub repo kökü
 │
