@@ -94,13 +94,14 @@ def make_heart_signal(
     beat_wave = np.cos(phase) + harmonic * np.cos(2 * phase)
     beat_wave /= 1.0 + harmonic
 
-    # 5) Atlanan atımın çevresindeki tek döngüyü sustur (genlik 0'a iner).
+    # 5) Atlanan atım: o döngü boyunca kalp gevşek (dinlenme hâlinde) kalır; sinyal dalganın
+    #    DİP seviyesinde durur. (İlk sürümde 0'a, yani orta seviyeye çekiliyordu; bu gerçekçi değildi
+    #    ve gürültüyle birleşip sahte tepeler üretiyordu.)
     if skipped_beats:
-        gain = np.ones(n_frames)
+        rest_level = beat_wave.min()
         for k in skipped:
             near = np.abs(timestamps - ticks[k]) < 0.5 * mean_ibi
-            gain[near] = 0.0
-        beat_wave *= gain
+            beat_wave[near] = rest_level
 
     # 6) Bozucu etkiler: yavaş kayma, vücut hareketi, beyaz gürültü.
     t_norm = timestamps / duration

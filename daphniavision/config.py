@@ -48,7 +48,8 @@ HEART_MIN_RECORD_SECONDS = 10
 # 8 kat küçültünce (160x128) ~164 MB. Kalp küçültülmüş görüntüde hâlâ ~50x37 piksel.
 HEATMAP_DOWNSCALE = 8
 
-# Ritim: bir atım aralığı, ortalama aralığın bu katından uzunsa duraksama / atlanan atım sayılır.
+# Ritim: bir atım aralığı, ORTANCA (median) aralığın bu katından uzunsa duraksama / atlanan atım sayılır.
+# Ortalama değil ortanca: duraksamalar ortalamayı büyütüp kendi tespitlerini zorlaştırırdı.
 RHYTHM_PAUSE_FACTOR = 1.5
 
 # Güvenilirlik skoru (0-1) bu değerin altındaysa sitede "elle kontrol edin" uyarısı gösterilir.

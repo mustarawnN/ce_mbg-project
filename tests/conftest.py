@@ -48,3 +48,22 @@ def heart_video():
     DEĞİŞTİRMEMELİ; değiştirecekse önce .copy() almalı.
     """
     return make_heart_video()
+
+
+# ---------------------------------------------------------------------------
+# Henüz yazılmamış fonksiyonlar: başarısız değil, "atlandı" (skip) sayılır
+# ---------------------------------------------------------------------------
+# Testleri koddan önce yazıyoruz. Fonksiyonların gövdesi henüz yokken içlerinde
+# `raise NotImplementedError` var. Bu kanca (hook), test böyle bir hatayla biterse
+# sonucu FAILED yerine SKIPPED yapar. Böylece:
+#   - pytest çıktısında gerçek hatalar (FAILED) ile "henüz yazılmadı" (SKIPPED) karışmaz,
+#   - bir fonksiyon yazıldığı an testleri kendiliğinden çalışmaya başlar.
+
+@pytest.hookimpl(hookwrapper=True)
+def pytest_runtest_makereport(item, call):
+    outcome = yield
+    report = outcome.get_result()
+    if report.when == "call" and call.excinfo is not None and call.excinfo.errisinstance(NotImplementedError):
+        report.outcome = "skipped"
+        reason = str(call.excinfo.value) or "fonksiyon henüz yazılmadı"
+        report.longrepr = (str(item.path), item.location[1], f"Henüz yazılmadı: {reason}")

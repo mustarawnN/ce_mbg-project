@@ -44,14 +44,16 @@ def test_signal_peaks_at_beat_times(heart_signal_factory):
     assert np.all(sig.values[frames] > 0.95)
 
 
-def test_skipped_beats_reduce_count_and_silence_signal(heart_signal_factory):
+def test_skipped_beats_reduce_count_and_rest_the_heart(heart_signal_factory):
+    """Atlanan atımda kalp gevşek kalır: sinyal o döngü boyunca dalganın dip (dinlenme) seviyesinde."""
     normal = heart_signal_factory(noise_std=0, drift=0, seed=3)
     skipped = heart_signal_factory(noise_std=0, drift=0, skipped_beats=2, seed=3)
     assert skipped.beat_count == normal.beat_count - 2
     assert len(skipped.pause_times) == 2
+    rest = normal.values.min()
     for t in skipped.pause_times:
         frame = int(round(t * skipped.fps))
-        assert abs(skipped.values[frame]) < 0.05              # duraksamada kasılma yok
+        assert skipped.values[frame] == pytest.approx(rest, abs=0.02)   # kasılma yok, dipte
 
 
 def test_ibi_variability_matches_cv(heart_signal_factory):
