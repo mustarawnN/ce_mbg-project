@@ -1,0 +1,43 @@
+Sistem ve Mimari Güncellemesi
+1. Şu Ana Kadar Neler Yaptım?
+Sistemin temel omurgasını kurdum; artık yüklenen bir videonun sistemde nereden girip nereye gideceği net:
+
+Ortak Veri Yapıları (schemas.py): Üçümüzün kodu birbirine veri aktarırken aynı standart yapıları kullanacak. Deney bilgileri (madde, doz, sıcaklık, plaka şeması), hazırlanmış video (kareler ve her karenin gerçek zaman damgası) ve analiz sonuçları tek merkezde tanımlandı.
+
+Veritabanı ve Depolama (storage/): Yüklenen her video ve yapılan her analiz veritabanına kaydediliyor. Her analize ayrı bir run_id ve durum (beklemede, çalışıyor, tamamlandı, hata) atanıyor. Aynı video tekrar analiz edilirse eski sonuç silinmiyor, yeni kayıt açılıyor. Isı haritası veya yörünge gibi büyük veriler ise ayrı klasöre dosya (.npz) olarak kaydediliyor.
+
+Ana Akış (pipeline.py): Videoyu önce ön işleme adımına gönderiyor, ardından türüne göre yüzme veya kalp hattına yönlendirip sonucu kaydediyor. İlerleme çubuğunu güncelliyor ve henüz yazılmamış bir modül varsa sistemi çökertmeden durumu kayıt altına alıyor.
+
+Arayüz Sayfaları (Home.py, 1_Video_Yukle.py, 5_Deney_Gecmisi.py):
+
+Giriş Sayfası: Platform tanıtımı ve son analizler listeleniyor.
+
+Video Yükle: Deney formu, video yükleme, yüzme için 24 kuyucuklu plaka şeması ve ilerleme çubuğuyla analiz başlatma akışı kuruldu.
+
+Deney Geçmişi: Eski analizler filtrelenebiliyor, Excel uyumlu CSV olarak indirilebiliyor ve seçilen analiz ilgili sonuç sayfasında açılabiliyor.
+
+Test Notu: Akışı sahte verilerle baştan sona test ettim ve sorunsuz çalıştı.
+
+2. Benim Kısmımda Geriye Neler Kaldı?
+Video Ön İşleme (preprocessing/): En öncelikli adım olarak video_io (okuma), quality (bulanıklık/karanlık kontrolü), stabilize (görüntü sabitleme) ve enhance (CLAHE kontrast iyileştirme) modülleri ile preprocess() fonksiyonunu tamamlayacağım. Bunlar bitince ilk gerçek video analizi başlayabilecek.
+
+Ayar, Rapor ve Paketleme: config.py ayar dosyası, reporting/ altında PDF raporu ve grafikleri, batch_analyze.py toplu analiz betiği, Dockerfile ve pyproject.toml kurulum dosyası eklenecek.
+
+Testler ve İyileştirmeler: schemas, storage, pipeline ve preprocessing için test dosyaları yazılacak; uzun videolarda sekme kapanmasına karşı arka plan çalışma yapısı güçlendirilecek.
+
+
+BİLİNMESİ GEREKENLER
+Giriş Fonksiyonu İmzası: Her ikinizin de kendi modülünün giriş dosyasına (swimming/__init__.py ve heart/__init__.py) tam olarak şu imzayla fonksiyon yazması gerekiyor:analyze(video, meta, overrides, progress) -> LineOutput
+
+Hazır Gelen Video Formatı: Size gelen kareler sabitlenmiş ve gri tonlu olacak; kontrastı artırılmış (CLAHE) kopya da ayrıca sunulacak. Her karenin gerçek zaman damgası verildiği için kodlarınızda "FPS sabittir" varsayımı yapmayın.
+
+İlerleme Çubuğu: Uzun süren adımlarda progress(oran, "aşama adı") çağırırsanız ekrandaki ilerleme çubuğu canlı güncellenir.
+
+
+Ortak Dosya Kuralları:
+
+schemas.py, pipeline.py ve storage/ dosyalarında değişiklik gerekirse doğrudan değiştirmek yerine bana haber verin.
+
+config.py içine kendi ayarlarınızı kalp için HEART_, yüzme için SWIM_ önekiyle ekleyin.
+
+app/components/ klasörüne ortak bileşen eklemeden önce çakışma olmaması için gruptan haber verin.
