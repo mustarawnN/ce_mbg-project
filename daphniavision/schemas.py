@@ -33,6 +33,8 @@ from typing import Any, Callable
 
 import numpy as np
 
+from daphniavision import config
+
 # ---------------------------------------------------------------------------
 # Sabitler ve sayımlar (enum)
 # ---------------------------------------------------------------------------
@@ -340,9 +342,39 @@ class HeartSignal:
     timestamps: np.ndarray
     roi_mask: np.ndarray
     method: str = "mean_intensity"
-    """Sinyalin çıkarıldığı yöntem: 'mean_intensity', 'frame_diff' veya 'optical_flow'."""
+    """Sinyalin çıkarıldığı yöntem: 'mean_intensity' veya 'optical_flow' ('frame_diff' kaldırıldı)."""
     heatmap: np.ndarray | None = None
     snr: float | None = None
+    # --- Kalp hattının eklediği alanlar ---
+    fps: float | None = None
+    """Nominal kare hızı. Verilmezse zaman damgalarından (ortanca kare aralığı) hesaplanır."""
+    valid: np.ndarray | None = None
+    """(n,) bool; False = o karedeki değer güvenilmez (ön işlemenin kalite bayraklarından)."""
+    roi_source: str = "auto"
+    """'auto' (ısı haritasından) veya 'manual' (kullanıcı çizdi)."""
+
+    def __post_init__(self) -> None:
+        if self.signal.ndim != 1 or self.timestamps.shape != self.signal.shape:
+            raise ValueError("signal ve timestamps aynı uzunlukta 1 boyutlu diziler olmalı")
+        if len(self.timestamps) > 1 and not np.all(np.diff(self.timestamps) > 0):
+            raise ValueError("timestamps kesin artan olmalı")
+        if self.valid is not None and self.valid.shape != self.signal.shape:
+            raise ValueError("valid, signal ile aynı uzunlukta olmalı")
+        if self.roi_mask.ndim != 2 or not self.roi_mask.any():
+            raise ValueError("roi_mask 2 boyutlu ve boş olmayan bir maske olmalı")
+        if self.fps is None:
+            if len(self.timestamps) < 2:
+                raise ValueError("fps verilmedi ve zaman damgalarından hesaplanamıyor")
+            self.fps = float(1.0 / np.median(np.diff(self.timestamps)))
+        if self.fps <= 0:
+            raise ValueError("fps pozitif olmalı")
+
+    @property
+    def duration_s(self) -> float:
+        """İlk ve son örnek arasındaki gerçek süre (+ bir kare süresi)."""
+        if len(self.timestamps) < 2:
+            return 0.0
+        return float(self.timestamps[-1] - self.timestamps[0] + 1.0 / self.fps)
 
 
 @dataclass
@@ -359,9 +391,32 @@ class HeartMetrics:
     reliability: float | None = None
     """Güvenilirlik skoru (0-1)."""
     method: str = ""
+    # --- Kalp hattının eklediği alanlar (veritabanına yazılmaz; sonuç sayfası ve rapor için) ---
+    bpm_fft: float | None = None
+    """Frekans analizinden (FFT) BPM. 'bpm' alanı buna eşittir."""
+    bpm_peaks: float | None = None
+    """Atım sayımından BPM (karşılaştırma için). Atım bulunamazsa NaN."""
+    beat_times: np.ndarray | None = None
+    """(atım,) her atımın zamanı, saniye."""
+    duration_s: float | None = None
+    """Analiz edilen süre, saniye."""
+    warnings: list[AnalysisWarning] = field(default_factory=list)
+    """Kalp hattının uyarıları; heart.analyze() bunları LineOutput.warnings'e aktarır."""
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
+
+    @property
+    def bpm_disagreement(self) -> float:
+        """FFT ile atım sayımı arasındaki fark (BPM). Büyükse sonuç şüphelidir."""
+        if self.bpm_fft is None or self.bpm_peaks is None:
+            return float("nan")
+        return abs(self.bpm_fft - self.bpm_peaks)
+
+    @property
+    def needs_manual_check(self) -> bool:
+        """Güvenilirlik eşiğin altındaysa (veya yoksa) sitede 'elle kontrol edin' uyarısı gösterilir."""
+        return self.reliability is None or self.reliability < config.HEART_QUALITY_WARN_BELOW
 
 
 # ---------------------------------------------------------------------------
