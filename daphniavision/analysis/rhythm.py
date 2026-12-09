@@ -5,10 +5,25 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass
+
 import numpy as np
 
 from daphniavision import config
-from daphniavision.schemas import RhythmMetrics
+
+
+@dataclass
+class RhythmMetrics:
+    """Atımlar arası sürelerden (IBI: inter-beat interval) hesaplanan ritim düzeni.
+
+    Kalp hattının iç yapısıdır; sonuç HeartMetrics'in ibi_* ve pause_count alanlarına aktarılır.
+    """
+
+    mean_ibi_s: float             # ortalama atım aralığı (s)
+    sd_ibi_s: float               # standart sapma (s)
+    cv: float                     # değişkenlik katsayısı = sd / ortalama (birimsiz)
+    rmssd_s: float                # ardışık farkların karelerinin ortalamasının karekökü (s)
+    pause_count: int              # duraksama / atlanan atım sayısı (config.RHYTHM_PAUSE_FACTOR)
 
 
 def rhythm_metrics(

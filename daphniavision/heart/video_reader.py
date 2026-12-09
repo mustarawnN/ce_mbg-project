@@ -21,7 +21,8 @@ def read_video(path: str | Path, downscale: int = 1, max_frames: int | None = No
         path:       video dosyası (.mp4, .avi ...)
         downscale:  kareler bu kat küçültülür (cv2.resize, INTER_AREA). Referans videolar 1280x1024;
                     küçültmeden 2000 kare ~2,6 GB (uint8) eder. Okurken küçültmek belleği korur.
-                    Sonuçtaki PreprocessedVideo.downscale bu değeri taşır.
+                    Sonuçtaki PreprocessedVideo.scale = 1 / downscale olur; original_size orijinal
+                    (genişlik, yükseklik) değerini taşır. quality None bırakılır (kalite kontrolü Ali'de).
         max_frames: en fazla bu kadar kare okunur (None = hepsi); testler ve hızlı önizleme için.
 
     Zaman damgaları: her kare için cv2.CAP_PROP_POS_MSEC okunur (RSK-03: değişken FPS'li videoda

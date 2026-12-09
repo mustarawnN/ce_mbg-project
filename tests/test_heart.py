@@ -26,7 +26,7 @@ from daphniavision.heart.signal_extract import (
     signal_snr,
 )
 from daphniavision.heart.video_reader import read_video
-from daphniavision.schemas import HeartSignal, PreprocessedVideo
+from daphniavision.schemas import HeartSignal, PreprocessedVideo, QualityFlags
 from synthetic import make_heart_video
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -92,7 +92,8 @@ def test_read_video_returns_gray_frames_and_real_timestamps(small_video_file, he
 def test_read_video_downscale_and_max_frames(small_video_file):
     pre = read_video(small_video_file, downscale=2, max_frames=10)
     assert pre.frames.shape == (10, 64, 80)
-    assert pre.downscale == 2
+    assert pre.scale == pytest.approx(0.5)
+    assert pre.original_size == (160, 128)
     assert len(pre.timestamps) == 10
 
 
@@ -266,7 +267,7 @@ def test_signal_snr_prefers_clean_signal():
 def test_extract_heart_signal_auto(heart_video):
     sig = extract_heart_signal(heart_video.to_preprocessed())
     assert isinstance(sig, HeartSignal)
-    assert len(sig.values) == heart_video.frames.shape[0]
+    assert len(sig.signal) == heart_video.frames.shape[0]
     assert np.array_equal(sig.timestamps, heart_video.timestamps)
     assert sig.roi_source == "auto"
     assert sig.method in ("mean_intensity", "optical_flow")
@@ -281,7 +282,7 @@ def test_extract_heart_signal_manual_roi(heart_video):
     assert sig.roi_source == "manual"
     assert sig.method == "mean_intensity"
     assert np.array_equal(sig.roi_mask, mask)
-    assert np.allclose(sig.values, mean_intensity(heart_video.frames, mask))
+    assert np.allclose(sig.signal, mean_intensity(heart_video.frames, mask))
 
 
 def test_extract_heart_signal_without_heart_asks_for_manual_roi():
@@ -291,10 +292,10 @@ def test_extract_heart_signal_without_heart_asks_for_manual_roi():
 
 def test_extract_heart_signal_passes_frame_quality_flags(heart_video):
     pre = heart_video.to_preprocessed()
-    pre.frame_ok = np.ones(pre.n_frames, bool)
-    pre.frame_ok[100:110] = False
+    pre.quality = QualityFlags.all_good(pre.n_frames)
+    pre.quality.blurry[100:110] = True
     sig = extract_heart_signal(pre, method="mean_intensity")
-    assert np.array_equal(sig.valid, pre.frame_ok)
+    assert np.array_equal(sig.valid, ~pre.quality.bad_frames)
 
 
 def test_extract_heart_signal_rejects_unknown_method(heart_video):
@@ -330,7 +331,7 @@ def test_video_with_skipped_beats_to_bpm():
     video = make_heart_video(signal_kwargs={"skipped_beats": 2})
     metrics = analyze_heart_signal(extract_heart_signal(video.to_preprocessed()))
     assert metrics.bpm == pytest.approx(video.bpm, abs=3.0)
-    assert metrics.rhythm is not None and metrics.rhythm.pause_count >= 1
+    assert metrics.pause_count is not None and metrics.pause_count >= 1
 
 
 # ---------------------------------------------------------------------------

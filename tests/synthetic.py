@@ -152,12 +152,13 @@ class SyntheticHeartVideo:
     def to_preprocessed(self) -> PreprocessedVideo:
         """Ön işleme çıktısı gibi paketler; kalp kodu gerçek videoyla aynı girdiyi alsın diye.
 
-        downscale=8: sentetik video, referans videonun 1/8 küçültülmüş hâlini taklit eder;
-        böylece kalp kodu (config.HEATMAP_DOWNSCALE // downscale = 1) kareleri tekrar küçültmez.
+        scale=1/8: sentetik video, referans videonun 1/8 küçültülmüş hâlini taklit eder;
+        böylece kalp kodu (config.HEATMAP_DOWNSCALE // 8 = 1) kareleri tekrar küçültmez.
         """
+        h, w = self.frames.shape[1:]
         return PreprocessedVideo(
             frames=self.frames, timestamps=self.timestamps, fps=self.fps, source_path="<sentetik>",
-            downscale=8,
+            original_size=(w * 8, h * 8), scale=1 / 8,
         )
 
 

@@ -12,8 +12,8 @@ from daphniavision.analysis.bpm import bpm_from_beats, detect_beats, estimate_bp
 from daphniavision.analysis.filtering import bandpass, clean_signal, detrend
 from daphniavision.analysis.heart_analysis import analyze_heart_signal
 from daphniavision.analysis.quality_score import quality_score
-from daphniavision.analysis.rhythm import rhythm_metrics
-from daphniavision.schemas import HeartMetrics, HeartSignal, RhythmMetrics
+from daphniavision.analysis.rhythm import RhythmMetrics, rhythm_metrics
+from daphniavision.schemas import AnalysisWarning, HeartMetrics, HeartSignal
 
 FPS = 30.0
 T = np.arange(2000) / FPS            # referans videolar gibi: 30 FPS, ~66,7 sn
@@ -33,7 +33,7 @@ def _to_heart_signal(sig):
     """Sentetik sinyali görüntü tarafının çıktısı gibi paketler."""
     mask = np.zeros((16, 16), bool)
     mask[4:8, 4:8] = True
-    return HeartSignal(values=sig.values, timestamps=sig.timestamps, fps=sig.fps, roi_mask=mask)
+    return HeartSignal(signal=sig.values, timestamps=sig.timestamps, fps=sig.fps, roi_mask=mask)
 
 
 # ---------------------------------------------------------------------------
@@ -273,13 +273,15 @@ def test_analyze_heart_signal_end_to_end(heart_signal_factory):
     assert m.bpm == pytest.approx(63, abs=1.0)
     assert m.bpm_disagreement < 3.0
     assert abs(m.beat_count - sig.beat_count) <= BEAT_COUNT_TOL
-    assert m.rhythm is not None
+    assert m.ibi_mean_s is not None and m.pause_count is not None
+    assert 0.0 <= m.reliability <= 1.0
+    assert all(isinstance(w, AnalysisWarning) for w in m.warnings)
     assert not m.needs_manual_check
 
 
 def test_analyze_heart_signal_flags_noise():
     rng = np.random.default_rng(1)
-    noise = HeartSignal(values=rng.standard_normal(len(T)), timestamps=T, fps=FPS,
+    noise = HeartSignal(signal=rng.standard_normal(len(T)), timestamps=T, fps=FPS,
                         roi_mask=np.ones((4, 4), bool))
     m = analyze_heart_signal(noise)
     assert m.needs_manual_check

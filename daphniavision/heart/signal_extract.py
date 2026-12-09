@@ -73,10 +73,14 @@ def extract_heart_signal(
          hesaplanmaz (heatmap=None).
       2. method: "mean_intensity" | "optical_flow" | "auto". "auto" iki yöntemi de hesaplayıp
          signal_snr'ı yüksek olanı seçer. Bilinmeyen yöntem -> ValueError.
-      3. HeartSignal doldurulur: values, timestamps, fps, roi_mask, method (seçilen yöntem),
-         roi_source, heatmap (Heatmap.values), valid = video.frame_ok, snr.
+      3. HeartSignal doldurulur: signal, timestamps, fps, roi_mask, method (seçilen yöntem),
+         roi_source, heatmap (Heatmap.values), snr ve
+         valid = ~video.quality.bad_frames (video.quality None ise None: tüm kareler geçerli sayılır).
 
-    heatmap_downscale: None ise config.HEATMAP_DOWNSCALE // video.downscale (en az 1).
+    Sinyal her zaman video.frames'ten (CLAHE uygulanmamış kareler) çıkarılır; CLAHE parlaklığı
+    kareden kareye değiştirebildiği için BPM ölçümünü bozabilir.
+
+    heatmap_downscale: None ise config.HEATMAP_DOWNSCALE // round(1 / video.scale) (en az 1).
         config değeri tam çözünürlüğe (1280x1024) göre; kareler önceden küçültülmüşse tekrar küçültülmez.
     """
     raise NotImplementedError("heart.signal_extract.extract_heart_signal")
