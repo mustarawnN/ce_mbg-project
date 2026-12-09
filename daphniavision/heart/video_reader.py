@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import cv2
 import numpy as np
 
 from daphniavision.schemas import PreprocessedVideo
@@ -31,4 +32,56 @@ def read_video(path: str | Path, downscale: int = 1, max_frames: int | None = No
 
     Hatalar: dosya yoksa FileNotFoundError, açılamıyorsa veya hiç kare okunamıyorsa ValueError.
     """
-    raise NotImplementedError("heart.video_reader.read_video")
+    path = Path(path)
+    if downscale < 1:
+        raise ValueError(f"downscale en az 1 olmalı, verilen: {downscale}")
+    if max_frames is not None and max_frames < 1:
+        raise ValueError(f"max_frames pozitif olmalı, verilen: {max_frames}")
+    if not path.exists():
+        raise FileNotFoundError(f"Video dosyası bulunamadı: {path}")
+
+    cap = cv2.VideoCapture(str(path))
+    if not cap.isOpened():
+        cap.release()
+        raise ValueError(f"Video açılamadı (bozuk dosya veya desteklenmeyen biçim): {path}")
+
+    fps = float(cap.get(cv2.CAP_PROP_FPS))
+    frames: list[np.ndarray] = []
+    stamps: list[float] = []
+    original_size: tuple[int, int] | None = None
+    try:
+        while max_frames is None or len(frames) < max_frames:
+            ok, frame = cap.read()
+            if not ok:
+                break
+            stamps.append(cap.get(cv2.CAP_PROP_POS_MSEC) / 1000.0)
+            gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY) if frame.ndim == 3 else frame
+            if original_size is None:
+                original_size = (gray.shape[1], gray.shape[0])        # (genişlik, yükseklik)
+            if downscale > 1:
+                size = (max(1, gray.shape[1] // downscale), max(1, gray.shape[0] // downscale))
+                gray = cv2.resize(gray, size, interpolation=cv2.INTER_AREA)
+            frames.append(gray)
+    finally:
+        cap.release()
+
+    if not frames:
+        raise ValueError(f"Videodan hiç kare okunamadı: {path}")
+    if fps <= 0:
+        # Kapsayıcı FPS yazmamışsa okunan damgalardan tahmin edilir; o da olmazsa 30 varsayılır.
+        diffs = np.diff(stamps)
+        fps = float(1.0 / np.median(diffs)) if len(diffs) and np.median(diffs) > 0 else 30.0
+
+    timestamps = np.asarray(stamps, dtype=np.float64)
+    if len(timestamps) > 1 and not np.all(np.diff(timestamps) > 0):
+        timestamps = np.arange(len(frames), dtype=np.float64) / fps
+    timestamps = timestamps - timestamps[0]
+
+    return PreprocessedVideo(
+        frames=np.stack(frames).astype(np.uint8, copy=False),
+        timestamps=timestamps,
+        fps=fps,
+        original_size=original_size,
+        source_path=str(path),
+        scale=1.0 / downscale,
+    )
