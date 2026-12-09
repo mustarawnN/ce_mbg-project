@@ -8,7 +8,9 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+import cv2
 import numpy as np
+from scipy.signal import detrend
 
 from daphniavision import config
 
@@ -50,5 +52,52 @@ def compute_heatmap(
     sabitleme Ali'nin ön işlemesinde yapılır (preprocessing/stabilize.py).
 
     Döndürür: Heatmap(values (H, W) 0-1, freq_hz).
+    Hatalar: frames 3 boyutlu değilse, fps / downscale geçersizse veya kayıt bandı çözecek kadar
+    uzun değilse ValueError.
     """
-    raise NotImplementedError("heart.heatmap.compute_heatmap")
+    frames = np.asarray(frames)
+    if frames.ndim != 3:
+        raise ValueError(f"frames (kare, yükseklik, genişlik) olmalı, boyutu {frames.shape}")
+    if fps <= 0:
+        raise ValueError(f"fps pozitif olmalı, verilen: {fps}")
+    if downscale < 1:
+        raise ValueError(f"downscale en az 1 olmalı, verilen: {downscale}")
+    n, h, w = frames.shape
+
+    freqs = np.fft.rfftfreq(n, d=1.0 / fps)
+    in_band = (freqs >= band_hz[0]) & (freqs <= band_hz[1])
+    if in_band.sum() < 2:
+        raise ValueError(
+            f"Kayıt ısı haritası için çok kısa ({n} kare): {band_hz[0]}-{band_hz[1]} Hz bandında "
+            "en az 2 frekans kutusu gerekir."
+        )
+
+    # 1. Küçült (bellek ve hız). En az 1 piksel kalsın.
+    if downscale > 1:
+        size = (max(1, w // downscale), max(1, h // downscale))
+        frames = np.stack([cv2.resize(f, size, interpolation=cv2.INTER_AREA) for f in frames])
+
+    # 2. Her pikselden doğrusal eğilimi (ışık kayması) çıkar.
+    x = detrend(frames.astype(np.float32), axis=0)
+
+    # 3. Zaman ekseninde FFT -> piksel başına güç spektrumu.
+    power = np.abs(np.fft.rfft(x, axis=0)).astype(np.float32) ** 2
+
+    # 4. 0 Hz hariç TÜM frekansların toplam gücüne oranla (neden: yukarıdaki 4. madde).
+    total = power[1:].sum(axis=0) + 1e-12
+    band_power = power[in_band] / total
+    band_freqs = freqs[in_band]
+
+    # 5. Baskın frekans: bütün piksellerin "oyu" (bant içi oranların piksel ortalaması).
+    f0 = float(band_freqs[int(np.argmax(band_power.mean(axis=(1, 2))))])
+
+    # 6. f0 ve ikinci harmoniği (2*f0) çevresindeki güç payı.
+    tol = 1.5 * (band_freqs[1] - band_freqs[0])
+    near = (np.abs(band_freqs - f0) <= tol) | (np.abs(band_freqs - 2 * f0) <= tol)
+    values = np.clip(band_power[near].sum(axis=0), 0.0, 1.0).astype(np.float32)
+
+    # 7. Kare çözünürlüğüne geri büyüt; ROI maskesi doğrudan karelere uygulanabilsin.
+    if values.shape != (h, w):
+        values = np.clip(cv2.resize(values, (w, h), interpolation=cv2.INTER_LINEAR), 0.0, 1.0)
+
+    return Heatmap(values=values, freq_hz=f0)

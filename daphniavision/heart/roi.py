@@ -5,7 +5,9 @@
 
 from __future__ import annotations
 
+import cv2
 import numpy as np
+from scipy import ndimage
 
 # Yumuşatılmış ısı haritasının en yüksek değeri bunun altındaysa "kalp bulunamadı" denir.
 # Deneme: kalp olan sentetik videolarda tepe 0,34-0,83 (titreşimli olanlar en düşük), kalpsiz yalnız
@@ -26,7 +28,28 @@ def auto_roi(heatmap: np.ndarray, min_peak: float = AUTO_ROI_MIN_PEAK) -> np.nda
 
     Döndürür: (H, W) bool maske (tek parça) veya None.
     """
-    raise NotImplementedError("heart.roi.auto_roi")
+    heatmap = np.asarray(heatmap, dtype=np.float32)
+    if heatmap.ndim != 2:
+        raise ValueError(f"heatmap 2 boyutlu olmalı, boyutu {heatmap.shape}")
+
+    # 1. Yumuşat: tek tük parlayan gürültü pikselleri bölge oluşturmasın.
+    smooth = cv2.GaussianBlur(heatmap, (0, 0), 2)
+    peak = float(smooth.max())
+    # 2. Tepe zayıfsa kalp görünmüyor demektir; sahte bölge uydurmak yerine elle çizim istenir.
+    if peak < min_peak:
+        return None
+
+    # 3-4. Tepenin yarısından parlak pikseller; kırıntıları sil, delikleri kapat.
+    mask = smooth >= 0.5 * peak
+    mask = ndimage.binary_opening(mask, iterations=2)
+    mask = ndimage.binary_closing(mask, iterations=2)
+
+    # 5. En büyük bağlı parça = kalp.
+    labels, n_parts = ndimage.label(mask)
+    if n_parts == 0:
+        return None
+    sizes = ndimage.sum(mask, labels, index=range(1, n_parts + 1))
+    return labels == (1 + int(np.argmax(sizes)))
 
 
 def circle_roi(shape: tuple[int, int], center: tuple[float, float], radius: float) -> np.ndarray:
@@ -36,13 +59,28 @@ def circle_roi(shape: tuple[int, int], center: tuple[float, float], radius: floa
     Daire görüntünün kenarından taşarsa taşan kısım kırpılır (hata değil).
     Hatalar: radius <= 0 veya maske tamamen görüntü dışında kalırsa ValueError.
     """
-    raise NotImplementedError("heart.roi.circle_roi")
+    if radius <= 0:
+        raise ValueError(f"Dairenin yarıçapı pozitif olmalı, verilen: {radius}")
+    h, w = shape
+    yy, xx = np.ogrid[:h, :w]
+    mask = (xx - center[0]) ** 2 + (yy - center[1]) ** 2 <= radius ** 2
+    if not mask.any():
+        raise ValueError("Çizilen daire tamamen görüntünün dışında.")
+    return mask
 
 
 def polygon_roi(shape: tuple[int, int], points: np.ndarray) -> np.ndarray:
     """Kullanıcının sitede çizdiği çokgenden maske üretir (cv2.fillPoly; kenar pikselleri dahil).
 
     points: (N, 2) dizisi, her satır (x, y) piksel.
-    Hatalar: maske boşsa (çokgen tamamen görüntü dışında) ValueError.
+    Hatalar: 3'ten az nokta verilirse veya maske boşsa (çokgen tamamen görüntü dışında) ValueError.
     """
-    raise NotImplementedError("heart.roi.polygon_roi")
+    points = np.asarray(points)
+    if points.ndim != 2 or points.shape[1] != 2 or len(points) < 3:
+        raise ValueError("Çokgen en az 3 noktadan oluşmalı; her nokta (x, y).")
+    canvas = np.zeros(shape, np.uint8)
+    cv2.fillPoly(canvas, [np.round(points).astype(np.int32)], 1)
+    mask = canvas.astype(bool)
+    if not mask.any():
+        raise ValueError("Çizilen çokgen tamamen görüntünün dışında.")
+    return mask
