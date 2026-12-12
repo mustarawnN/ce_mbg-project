@@ -20,6 +20,7 @@ import sqlite3
 import uuid
 from collections.abc import Iterator
 from contextlib import contextmanager
+from dataclasses import fields
 from pathlib import Path
 from typing import Any
 
@@ -33,15 +34,28 @@ from daphniavision.schemas import (
     LocomotionMetrics,
     Overrides,
     RunStatus,
+    VideoInfo,
 )
 
-_PROJECT_ROOT = Path(__file__).resolve().parents[2]
 _SCHEMA_FILE = Path(__file__).with_name("models.sql")
+
+# Şemaya sonradan eklenen sütunlar: eski veritabanlarına init_db() sırasında ALTER TABLE ile eklenir.
+_ADDED_COLUMNS: dict[str, list[tuple[str, str]]] = {
+    "videos": [
+        ("fps", "REAL"), ("duration_s", "REAL"), ("width", "INTEGER"), ("height", "INTEGER"),
+        ("codec", "TEXT"), ("is_vfr", "INTEGER"),
+    ],
+    "heart_results": [
+        ("bpm_peaks", "REAL"), ("peak_freq_hz", "REAL"), ("analyzed_duration_s", "REAL"),
+        ("snr", "REAL"), ("roi_source", "TEXT NOT NULL DEFAULT ''"),
+    ],
+}
+_HEART_FIELDS: tuple[str, ...] = tuple(f.name for f in fields(HeartMetrics))
 
 
 def default_db_path() -> Path:
-    """Varsayılan veritabanı yolu (config.DB_PATH tanımlıysa o kullanılır)."""
-    return Path(getattr(config, "DB_PATH", _PROJECT_ROOT / "data" / "daphniavision.db"))
+    """Varsayılan veritabanı yolu (config.DB_PATH)."""
+    return Path(config.DB_PATH)
 
 
 # ---------------------------------------------------------------------------
@@ -72,7 +86,17 @@ def init_db(db_path: str | Path | None = None) -> Path:
     path = Path(db_path) if db_path else default_db_path()
     with connect(path) as conn:
         conn.executescript(_SCHEMA_FILE.read_text(encoding="utf-8"))
+        _migrate(conn)
     return path
+
+
+def _migrate(conn: sqlite3.Connection) -> None:
+    """Eski veritabanlarında eksik sütunları ekler (veri kaybı olmadan)."""
+    for table, columns in _ADDED_COLUMNS.items():
+        existing = {row["name"] for row in conn.execute(f"PRAGMA table_info({table})")}
+        for name, sql_type in columns:
+            if name not in existing:
+                conn.execute(f"ALTER TABLE {table} ADD COLUMN {name} {sql_type}")
 
 
 # ---------------------------------------------------------------------------
@@ -131,6 +155,15 @@ def add_video(
             ),
         )
         return int(cur.lastrowid)
+
+
+def update_video_info(video_id: int, info: VideoInfo, db_path: str | Path | None = None) -> None:
+    """Ön işlemede okunan video bilgisini (FPS, süre, çözünürlük, codec, VFR) videoya yazar."""
+    with connect(db_path) as conn:
+        conn.execute(
+            "UPDATE videos SET fps = ?, duration_s = ?, width = ?, height = ?, codec = ?, is_vfr = ? WHERE id = ?",
+            (info.fps, info.duration_s, info.width, info.height, info.codec, int(info.is_vfr), video_id),
+        )
 
 
 def get_video(video_id: int, db_path: str | Path | None = None) -> dict[str, Any] | None:
@@ -226,15 +259,12 @@ def save_result(result: AnalysisResult, db_path: str | Path | None = None) -> No
     """
     with connect(db_path) as conn:
         if result.heart is not None:
-            h = result.heart
+            h = result.heart.to_dict()
+            cols = ", ".join(("run_id", *_HEART_FIELDS))
+            marks = ", ".join("?" * (len(_HEART_FIELDS) + 1))
             conn.execute(
-                """
-                INSERT OR REPLACE INTO heart_results
-                    (run_id, bpm, beat_count, ibi_mean_s, ibi_sd_s, ibi_cv, rmssd_s, pause_count, reliability, method)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                """,
-                (result.run_id, h.bpm, h.beat_count, h.ibi_mean_s, h.ibi_sd_s, h.ibi_cv,
-                 h.rmssd_s, h.pause_count, h.reliability, h.method),
+                f"INSERT OR REPLACE INTO heart_results ({cols}) VALUES ({marks})",
+                (result.run_id, *(h[name] for name in _HEART_FIELDS)),
             )
         conn.execute("DELETE FROM well_results WHERE run_id = ?", (result.run_id,))
         conn.executemany(
@@ -292,8 +322,9 @@ def load_result(run_id: str, db_path: str | Path | None = None) -> AnalysisResul
     heart = None
     if heart_row is not None:
         h = dict(heart_row)
-        h.pop("run_id")
-        heart = HeartMetrics(**h)
+        heart = HeartMetrics(**{k: h[k] for k in _HEART_FIELDS if k in h})
+        if heart.roi_source is None:
+            heart.roi_source = ""
 
     wells = [
         LocomotionMetrics(
@@ -374,7 +405,7 @@ def list_history(
         SELECT r.run_id, r.started_at, r.finished_at, r.status, r.stage, r.error,
                r.processing_time_s,
                v.id AS video_id, v.analysis_type, s.name AS series, v.substance, v.dose, v.dose_unit,
-               v.is_control, v.temperature_c, v.original_name,
+               v.is_control, v.temperature_c, v.original_name, v.fps, v.duration_s, v.is_vfr,
                h.bpm, h.beat_count, h.reliability,
                (SELECT COUNT(*) FROM well_results w WHERE w.run_id = r.run_id) AS well_count,
                (SELECT AVG(w.mean_speed_mm_s) FROM well_results w WHERE w.run_id = r.run_id) AS mean_speed_mm_s
