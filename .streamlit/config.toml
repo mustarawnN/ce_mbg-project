@@ -1,0 +1,9 @@
+# Streamlit ayarları (streamlit run app/Home.py komutu proje kökünden çalıştırılınca okunur).
+# Sorumlu: Ali
+
+[server]
+# 3 dakikalık 1080p yüzme videosu varsayılan 200 MB sınırını aşar.
+maxUploadSize = 2048
+
+[browser]
+gatherUsageStats = false
