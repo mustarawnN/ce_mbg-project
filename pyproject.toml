@@ -1,0 +1,28 @@
+# Paket tanımı: daphniavision'ı her yerden (Streamlit, betikler, testler) import edilebilir yapar.
+# Kurulum (sanal ortam etkinken, proje kökünde):  pip install -e .
+# Kütüphane listesi requirements.txt'den okunur; yeni kütüphaneyi oraya ekleyin.
+# Sorumlu: Ali
+
+[build-system]
+requires = ["setuptools>=69"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "daphniavision"
+dynamic = ["version", "dependencies"]
+description = "Daphnia magna yüzme ve kalp atım videoları için karar destek platformu"
+requires-python = ">=3.11"
+
+[tool.setuptools.dynamic]
+version = { attr = "daphniavision.__version__" }
+dependencies = { file = ["requirements.txt"] }
+
+[tool.setuptools.packages.find]
+include = ["daphniavision*"]
+
+[tool.setuptools.package-data]
+"daphniavision.storage" = ["models.sql"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
