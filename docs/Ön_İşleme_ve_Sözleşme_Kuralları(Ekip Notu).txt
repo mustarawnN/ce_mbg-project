@@ -1,0 +1,142 @@
+# DaphniaVision — Ön İşleme ve Sözleşme Kuralları (Ekip Notu)
+
+Dec 12, 2026 · @ali
+
+Ön işleme, veri sözleşmesi ve kayıt altyapısı hazır ve testlerden geçti; yüzme ve kalp hatları bu nottaki kurallara uyarak `analyze()` fonksiyonuyla sisteme bağlanmalı.
+
+## Veri akışı
+
+&#91;embedded content: veri akışı · 6 adım, analiz türüne göre 2 hat\]
+
+Video Yükle sayfası `pipeline.run()` fonksiyonunu çağırır; ön işleme videoyu hazırlayıp analiz türüne göre yalnızca bir hatta verir, sonuç kaydedilir ve `current_run_id` ile ilgili sonuç sayfasında açılır.
+
+## Hattınıza gelen video: PreprocessedVideo
+
+`analyze()` fonksiyonunuza gelen `video` nesnesi `daphniavision/schemas.py` içindeki `PreprocessedVideo` yapısıdır. Alanlar ve kullanım amaçları:
+
+| Alan | Ne içerir | Ne için kullanılır |
+| --- | --- | --- |
+| `frames` | (n, H, W) uint8 gri kareler; 0,5 ölçekte, global sabitlenmiş, CLAHE'siz; diskte salt okunur `np.memmap` | Kalp sinyali (BPM), yüzmede tespit ve takip |
+| `frames_enhanced` | Aynı boyutta CLAHE'li kopya; yalnızca kalpte dolu, yüzmede `None` | Isı haritası ve ekranda gösterim |
+| `enhanced_or_raw` | CLAHE'li kopya varsa o, yoksa `frames` | Isı haritası için tek satırlık seçim |
+| `timestamps` | (n,) float64, her karenin gerçek zamanı (saniye, ilk kare 0) | Tüm zaman, hız ve BPM hesapları |
+| `fps` | Nominal kare hızı | Yalnızca bilgi ve filtre tasarımı; zaman hesabında kullanmayın |
+| `scale`, `crop`, `original_size` | Okumada uygulanan küçültme (0,5), kırpma ve orijinal çözünürlük | Pikseli orijinal boyuta çevirmek: `video.to_original_px(x, y)` |
+| `quality` | Kare başına `blurry`, `too_dark`, `too_bright`, `out_of_frame`; `bad_frames`, `sharpness`, `brightness`, `warnings` | Kötü kareleri dışlamak, güvenilirlik skoru |
+| `motion` | (n, 3): dx, dy (piksel, `frames` ölçeğinde), açı (derece) | Canlının veya plakanın ne kadar kaydığı |
+| `info` | Kaynak videonun FPS, süre, codec, VFR bilgisi (`VideoInfo`) | Uyarılar ve rapor |
+| `is_vfr` | Kaynak değişken kare hızlıydı ve sabit FPS'e çevrilip okundu | Rapor notu |
+| `settings` | Kullanılan ön işleme ayarları | Tekrarlanabilirlik (run klasörüne yazılır) |
+
+## Kesin kurallar
+
+Bu kurallar ekip kararıdır; değişmesi gerekirse önce Ali ile konuşun.
+
+1. **Kareleri değiştirmeyin.** `video.frames` salt okunurdur; yazmaya çalışırsanız hata alırsınız. Kopya gerekiyorsa `np.array(video.frames[a:b])` kullanın.
+2. **Kareler analiz bitince silinir.** Bir kareyi veya diziyi saklamak istiyorsanız `LineOutput.artifacts` içine koyun; pipeline bunları `artifacts.npz` dosyasına yazar.
+3. **Zaman için yalnızca `video.timestamps` kullanın.** `i / fps` hesabı yapmayın; telefon videolarında kare aralıkları eşit olmayabilir (RSK-03).
+4. **Bütün videoyu tek seferde bellekte çoğaltmayın.** `np.asarray(video.frames, dtype=np.float32)` gibi tam kopyalar yüzmede yaklaşık 11 GB tutar. Parça parça işleyin veya küçültülmüş kopya alın.
+5. **Sabitleme zaten yapılmıştır ve yalnızca globaldir.** Kendi tarafınızda yerel (bölge bölge, optik akışla) hizalama eklemeyin; kalbin kasılmasını da silebilir.
+6. **BPM sinyali CLAHE'siz karelerden çıkarılır.** CLAHE yalnızca ısı haritası ve ekranda gösterim içindir; yüzmede hiç kullanılmaz.
+7. **Kötü kareler silinmez, işaretlenir.** Hangi kareyi kullanmayacağınıza `video.quality` bayraklarına bakarak siz karar verirsiniz.
+8. **Piksel ölçüleri 0,5 ölçektedir.** Eşikleri ve mm dönüşümlerini `video.scale` ile hesaplayın, 1080p değerlerini doğrudan kullanmayın.
+9. **Sabit sayıları koda gömmeyin.** Eşikler ve bantlar `config.py` içinde, kendi önekinizle durur.
+
+## Giriş fonksiyonu ve sonuç paketi
+
+Her hat, kendi klasörünün `__init__.py` dosyasında tam bu adla ve bu parametrelerle bir fonksiyon yazar. Pipeline onu bu adla bulur; fonksiyon yoksa analiz "hat hazır değil" uyarısıyla kaydedilir.
+
+```python
+# daphniavision/heart/__init__.py   (Mustafa)
+# daphniavision/swimming/__init__.py (Vahit)
+from daphniavision.schemas import LineOutput, PreprocessedVideo, ExperimentMeta, Overrides
+
+def analyze(video: PreprocessedVideo, meta: ExperimentMeta,
+            overrides: Overrides | None, progress) -> LineOutput:
+    progress(0.5, "kuyucuk_tespiti")   # 0-1 arası oran + aşama adı
+    ...
+    return LineOutput(heart=..., wells=[...], warnings=[...], artifacts={...})
+```
+
+- **`LineOutput.heart`**: kalp sonucunda `HeartMetrics`, yüzmede `None`.
+- **`LineOutput.wells`**: yüzmede 24 kuyucuğun `LocomotionMetrics` listesi, kalpte boş.
+- **`LineOutput.warnings`**: kullanıcıya gösterilecek `AnalysisWarning` listesi (kısa kod + Türkçe mesaj).
+- **`LineOutput.artifacts`**: sonuç sayfası ve PDF için saklanacak NumPy dizileri, sabit anahtar adlarıyla.
+- **`overrides`**: kullanıcının elle düzeltmesi (kalpte `roi_mask`, yüzmede `plate_corners`); `None` ise otomatik çalışın.
+- **`progress`**: uzun adımlarda çağırın; sitedeki ilerleme çubuğu buna bağlı.
+- Hata durumunda anlaşılır bir mesajla istisna fırlatın; pipeline run kaydını "hata" olarak işaretler ve mesajı kullanıcıya gösterir.
+
+Sonuç sayfalarınız (`2_Yuzme_Sonucu.py`, `3_Kalp_Sonucu.py`) seçili analizi şöyle okur:
+
+```python
+run_id = st.session_state.get("current_run_id")
+result = db.load_result(run_id)            # daphniavision.storage.db
+arrays = pipeline.load_artifacts(result)   # artifacts.npz içeriği
+summary = pipeline.load_preprocess_summary(result)  # video bilgisi, ayarlar, kalite özeti
+```
+
+##kalp hattı
+
+- **Sinyal kaynağı:** BPM sinyalini `video.frames` (CLAHE'siz) karelerden çıkarın; ısı haritası için `video.enhanced_or_raw` kullanın.
+- **Isı haritası belleği:** `frames` 960x540'tır. Isı haritası için ek küçültme oranını `config.py` içinde `HEART_HEATMAP_SCALE` olarak tanımlayın (öneri 0,25) ve float32 kopyayı yalnızca o küçük boyutta alın.
+- **Geçerli kareler:** `HeartSignal.valid` alanını `~video.quality.bad_frames` ile doldurabilirsiniz; hangi bayrakların dahil edileceği sizin kararınız.
+- **Güvenilirlik skoru:** `video.motion` (kayma), `video.quality.sharpness` (netlik) ve `bpm` ile `bpm_peaks` farkı kullanılabilir.
+- **Yeni `HeartMetrics` alanları:** `bpm_peaks`, `peak_freq_hz`, `analyzed_duration_s`, `snr`, `roi_source`. Hepsi veritabanına otomatik yazılır; yeni alan eklerseniz Ali'ye haber verin (veritabanı sütunu da eklenmeli).
+- **Dizi adları (`HEART_ARTIFACT_KEYS`):** `signal`, `signal_filtered`, `timestamps`, `beat_times`, `spectrum_freq`, `spectrum_power`, `heatmap`, `roi_mask`. Sonuç sayfası ve PDF bu adlara güvenir.
+- **ROI maskesi:** `frames` boyutunda (H, W) bool olmalı; elle çizilen ROI de `overrides.roi_mask` ile aynı boyutta gelir.
+- **Geçici okuyucudan geçiş:** `from daphniavision.preprocessing import read_frames`, ardından `frames, timestamps = read_frames(path, scale=0.5)`.
+- **Doğrulama verisi:** 24 videodan yalnızca 7'si kalp videosu. REQ-04 (Pearson r ≥ 0,90) için her videoda 2-3 ayrı zaman aralığı elle sayılabilir; `manual_counts` tablosu başlangıç ve bitiş saniyesini destekliyor. Aynı canlıdan gelen ölçümlerin bağımsız olmadığı raporda belirtilmeli.
+
+## yüzme hattı ve karşılaştırma
+
+- **Ölçek:** Kareler 960x540'tır. 1080p'de yaklaşık 180 piksel olan canlı alanı burada yaklaşık 45 pikseldir (alan `scale²` ile küçülür). `config.py` içindeki `SWIM_*` eşiklerini 1080p'ye göre yazıp koda `video.scale` ile çevirin.
+- **Piksel/mm:** Kuyucuk çapı `frames` ölçeğinde ölçülür; 1080p'de beklenen yaklaşık 15 piksel/mm burada yaklaşık 7,5 piksel/mm olur.
+- **Sabitleme:** Yüzmede yalnızca kayma düzeltmesi yapılır; plaka kareler boyunca aynı yerde kalır, kuyucuk maskeleri her karede geçerlidir. Kalan kayma `video.motion` içindedir.
+- **CLAHE yok:** Yüzmede `video.frames_enhanced` her zaman `None`'dır.
+- **Medyan arka plan:** 5.400 karenin hepsiyle tek seferde `np.median` almayın (çok bellek ister). Örnek kareler kullanın, ör. her 30 karede bir.
+- **Hız ve donma süresi:** Zaman farkını `np.diff(video.timestamps)` ile alın; sabit 1/30 saniye varsaymayın.
+- **Plaka şeması:** Her kuyucuğun grubu, dozu ve kontrol bilgisi `meta.plate_map["A1"]` gibi okunur (`WellAssignment`). `LocomotionMetrics` satırına `group`, `dose` ve `is_control` alanlarını buradan kopyalayın. Boş işaretli kuyucuklar (`empty=True`) için satır döndürüp döndürmemeye siz karar verin; döndürürseniz metrikleri `None` bırakın.
+- **Elle düzeltme:** Kullanıcı plaka köşelerini işaretlerse `overrides.plate_corners` (sol-üst, sağ-üst, sağ-alt, sol-alt) olarak gelir.
+- **Gözlem birimi:** `GroupComparison.unit_of_observation` yüzmede `"well"`, kalpte `"video"` olmalı.
+- **Koşul farkı uyarıları:** `videos` tablosunda sıcaklık, yaş, bekleme süresi, FPS ve süre tutuluyor; `db.list_history()` bunların bir kısmını döndürür.
+- **Henüz eksik:** Karşılaştırma sayfası için seri bazında kuyucuk ve kalp sonuçlarını getiren bir okuma fonksiyonu yok. İhtiyacınız olan biçimi (filtreler, sütunlar) Ali'ye söyleyin, `storage/db.py`'ye eklenecek.
+- **Yer gerçeği:** `manual_tracks` tablosundaki koordinatlar orijinal video pikselinde tutulmalı; yazılımın koordinatlarını `video.to_original_px()` ile çevirip karşılaştırın.
+
+## Ortak dosyalar ve çalışma düzeni
+
+| Dosya veya alan | Kural |
+| --- | --- |
+| `schemas.py`, `pipeline.py`, `storage/`, `preprocessing/` | Ali'nin dosyaları. Değişiklik gerekiyorsa Ali'ye söyleyin. Alan **eklemek** serbest; alan adını değiştirmek veya silmek ekip kararı ister. |
+| `config.py` | Yalnızca kendi bölümünüze ve önekinizle yazın: Mustafa `HEART_*`, Vahit `SWIM_*` ve `STATS_*`. Önerilen değerler yorum satırı olarak duruyor. Analiz türüne göre değişen ayarlar `{"kalp": ..., "yuzme": ...}` sözlüğüyle tutulur. |
+| `app/components/` | Yeni dosya eklemeden önce ekibe haber verin; `__init__.py`'ye dokunmayın. |
+| `tests/conftest.py` | Ortak dosya; kendi sentetik verinizi mümkünse kendi test dosyanızda tanımlayın. |
+| `requirements.txt` | Yeni kütüphane eklerseniz ekibe duyurun; herkes `pip install -r requirements.txt` çalıştırmalı. |
+| `app/pages/` | Sayfalarda analiz kodu yazılmaz; yalnızca `daphniavision` paketini çağırın. Seçili analiz `st.session_state["current_run_id"]` anahtarındadır. |
+| `data/` | Git'e yüklenmez. Analiz çıktıları `data/processed/runs/<run_id>/` altındadır: `artifacts.npz` ve `preprocess.json`. |
+
+- **Testler:** Kendi testlerinizde `config.WORK_DIR`, `config.RUNS_DIR` ve `config.DB_PATH` değerlerini `monkeypatch` ile geçici klasöre yönlendirin; örnek `tests/test_pipeline.py` içinde. Gerçek ön işleme + sahte hat kalıbı da orada.
+- **Branch:** Her hat kendi dalında çalışır (`feature/swimming`, `feature/heart`, `feature/stats`). Ali'nin değişiklikleri `main`'e girdikten sonra kendi dalınıza `main`'i alın.
+- **Uyarı kodları:** Ön işlemenin ürettiği kodlar: `low_fps`, `below_recommended_fps`, `short_recording`, `vfr_normalized`, `timestamps_estimated`, `many_bad_frames`, `frames_out_of_frame`, `normalize_skipped`. Kendi kodlarınız bunlarla çakışmasın.
+
+## Kurulum ve testleri çalıştırma
+
+Bu değişiklikler Ali'nin dalı `main`'e girdikten sonra sizde görünür. `git pull` sonrasında, sanal ortam (`.venv`) etkinken proje kökünde:
+
+1. Kütüphaneleri kurun: `pip install -r requirements.txt`
+2. Paketi kurun (her yerden `import daphniavision` çalışsın): `pip install -e .`
+3. FFmpeg'i kurun, terminali yeniden açın: Windows'ta `winget install ffmpeg`. FFmpeg yoksa sistem çalışır ama değişken kare hızlı telefon videoları düzeltilemez ve kare zamanları tahmin edilir; sonuçta uyarı görünür.
+4. Testleri çalıştırın: `pytest`. Ali'nin hattında 33 test geçmeli, FFmpeg yoksa 1 test atlanır.
+5. Siteyi açın: `streamlit run app/Home.py`. Yükleme sınırı `.streamlit/config.toml` ile 2 GB'a çıkarıldı.
+
+Gerçek video henüz denenmedi; ilk MBG videosuyla ölçülen hızlar ve sorunlar bu nota eklenecek. Sentetik ölçümde 960x540 karelerde yüzme ön işlemesi yaklaşık 30 saniye sürüyor; 60 saniyelik REQ-05 hedefinin yarısı bu yüzden hat analizine kalıyor.
+
+## Kodda uygulandı
+
+- [ ] **Mustafa:** `HeartSignal` ve `HeartMetrics` alan listesi ile `HEART_ARTIFACT_KEYS` dizi adları
+- [ ] **Mustafa:** Kalp videolarında sabitleme yönteminin `auto` olması (dönme varsa ECC, yoksa yalnızca kayma)
+- [ ] **Mustafa:** Isı haritası için ek küçültme oranı ve `valid` maskesine girecek kalite bayrakları
+- [ ] **Vahit:** Yüzmede 0,5 ölçek, kare atlama olmaması ve karelerin diskte (`np.memmap`) tutulması
+- [ ] **Vahit:** Yüzmede yalnızca kayma düzelten sabitleme
+- [ ] **Vahit:** Karşılaştırma sayfası için ihtiyaç duyulan seri bazında sonuç okuma biçimi
+- [ ] **İkisi:** Geçici okuyucuların `read_frames` ile değiştirileceği tarih
+- [ ] **İkisi:** 7 kalp videosuyla doğrulama planı (videoda birden çok aralık sayımı veya MBG'den ek video)

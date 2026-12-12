@@ -88,7 +88,7 @@ df["is_control"] = df["is_control"].astype(bool)
 table = df[[c for c in COLUMN_NAMES if c in df.columns]].rename(columns=COLUMN_NAMES)
 
 st.caption(f"{len(df)} analiz listeleniyor (en yeni üstte).")
-st.dataframe(table, hide_index=True, use_container_width=True)
+st.dataframe(table, hide_index=True, width="stretch")
 
 st.download_button(
     "Tabloyu CSV olarak indir",

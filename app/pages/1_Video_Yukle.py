@@ -150,7 +150,7 @@ if analysis_type is AnalysisType.SWIMMING:
     plate_df = st.data_editor(
         st.session_state["plate_df"],
         hide_index=True,
-        use_container_width=True,
+        width="stretch",
         disabled=["Kuyucuk"],
         column_config={
             "Doz": st.column_config.NumberColumn("Doz", min_value=0.0, format="%g"),
