@@ -79,11 +79,13 @@ CREATE TABLE IF NOT EXISTS heart_results (
     pause_count  INTEGER,
     reliability  REAL,
     method       TEXT    NOT NULL DEFAULT '',
+    bpm_fft              REAL,              -- FFT ile BPM (bpm ile aynı)
     bpm_peaks            REAL,              -- tepe sayımından BPM
+    duration_s           REAL,              -- analiz edilen süre
     peak_freq_hz         REAL,
-    analyzed_duration_s  REAL,
     snr                  REAL,
     roi_source           TEXT NOT NULL DEFAULT ''
+    -- HeartMetrics.beat_times ve warnings burada tutulmaz (artifacts.npz / analysis_runs.warnings_json)
 );
 
 CREATE TABLE IF NOT EXISTS well_results (

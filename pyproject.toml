@@ -1,7 +1,8 @@
-# Paket tanımı: daphniavision'ı her yerden (Streamlit, betikler, testler) import edilebilir yapar.
+# Paket tanımı ve araç ayarları.
+# daphniavision'ı her yerden (Streamlit, betikler, testler) import edilebilir yapar.
 # Kurulum (sanal ortam etkinken, proje kökünde):  pip install -e .
 # Kütüphane listesi requirements.txt'den okunur; yeni kütüphaneyi oraya ekleyin.
-# Sorumlu: Ali
+# Sorumlu: Ali (paket), herkes (test ayarları)
 
 [build-system]
 requires = ["setuptools>=69"]
@@ -24,5 +25,8 @@ include = ["daphniavision*"]
 "daphniavision.storage" = ["models.sql"]
 
 [tool.pytest.ini_options]
+# Testler tests/ klasöründe aranır.
 testpaths = ["tests"]
-pythonpath = ["."]
+# "."     -> testler daphniavision paketini import edebilsin (proje kökü)
+# "tests" -> testler synthetic.py gibi yardımcı dosyaları import edebilsin
+pythonpath = [".", "tests"]

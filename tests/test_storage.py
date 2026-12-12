@@ -41,7 +41,7 @@ def _heart_run(dbp, substance="kafein", series="S1"):
 def test_heart_result_roundtrip(dbp):
     meta, vid, run_id = _heart_run(dbp)
     heart = HeartMetrics(bpm=240.0, beat_count=80, ibi_cv=0.05, reliability=0.8, bpm_peaks=239.0,
-                         peak_freq_hz=4.0, analyzed_duration_s=20.0, snr=12.0, roi_source="manual")
+                         peak_freq_hz=4.0, duration_s=20.0, snr=12.0, roi_source="manual", bpm_fft=240.0)
     db.save_result(AnalysisResult(run_id, AnalysisType.HEART, meta, video_id=vid, heart=heart,
                                   warnings=[AnalysisWarning("x", "uyarı")]), db_path=dbp)
     loaded = db.load_result(run_id, dbp)

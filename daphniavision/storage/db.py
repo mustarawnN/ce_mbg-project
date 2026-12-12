@@ -46,11 +46,15 @@ _ADDED_COLUMNS: dict[str, list[tuple[str, str]]] = {
         ("codec", "TEXT"), ("is_vfr", "INTEGER"),
     ],
     "heart_results": [
-        ("bpm_peaks", "REAL"), ("peak_freq_hz", "REAL"), ("analyzed_duration_s", "REAL"),
+        ("bpm_fft", "REAL"), ("bpm_peaks", "REAL"), ("duration_s", "REAL"), ("peak_freq_hz", "REAL"),
         ("snr", "REAL"), ("roi_source", "TEXT NOT NULL DEFAULT ''"),
     ],
 }
-_HEART_FIELDS: tuple[str, ...] = tuple(f.name for f in fields(HeartMetrics))
+
+# HeartMetrics'in veritabanına yazılan skaler alanları (heart_results sütunlarıyla aynı adlar).
+# beat_times (dizi) ve warnings (liste) yazılmaz: diziler artifacts.npz'de, uyarılar analysis_runs'ta durur.
+_HEART_NOT_STORED: frozenset[str] = frozenset({"beat_times", "warnings"})
+HEART_DB_FIELDS: tuple[str, ...] = tuple(f.name for f in fields(HeartMetrics) if f.name not in _HEART_NOT_STORED)
 
 
 def default_db_path() -> Path:
@@ -260,11 +264,11 @@ def save_result(result: AnalysisResult, db_path: str | Path | None = None) -> No
     with connect(db_path) as conn:
         if result.heart is not None:
             h = result.heart.to_dict()
-            cols = ", ".join(("run_id", *_HEART_FIELDS))
-            marks = ", ".join("?" * (len(_HEART_FIELDS) + 1))
+            cols = ", ".join(("run_id", *HEART_DB_FIELDS))
+            marks = ", ".join("?" * (len(HEART_DB_FIELDS) + 1))
             conn.execute(
                 f"INSERT OR REPLACE INTO heart_results ({cols}) VALUES ({marks})",
-                (result.run_id, *(h[name] for name in _HEART_FIELDS)),
+                (result.run_id, *(h[name] for name in HEART_DB_FIELDS)),
             )
         conn.execute("DELETE FROM well_results WHERE run_id = ?", (result.run_id,))
         conn.executemany(
@@ -322,7 +326,7 @@ def load_result(run_id: str, db_path: str | Path | None = None) -> AnalysisResul
     heart = None
     if heart_row is not None:
         h = dict(heart_row)
-        heart = HeartMetrics(**{k: h[k] for k in _HEART_FIELDS if k in h})
+        heart = HeartMetrics(**{k: h[k] for k in HEART_DB_FIELDS if k in h})
         if heart.roi_source is None:
             heart.roi_source = ""
 

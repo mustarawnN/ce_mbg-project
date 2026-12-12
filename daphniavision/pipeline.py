@@ -26,6 +26,7 @@ Sorumlu: Ali
 from __future__ import annotations
 
 import importlib
+import inspect
 import json
 import time
 import uuid
@@ -88,6 +89,19 @@ def _resolve(entry: tuple[str, str], stage_name: str) -> Callable[..., Any]:
             f"{stage_name} henüz hazır değil: '{module_name}.{func_name}()' fonksiyonu tanımlı değil."
         )
     return func
+
+
+def _accepts_kwarg(func: Callable[..., Any], name: str) -> bool:
+    """func bu adlı anahtar kelime argümanını (veya **kwargs) kabul ediyor mu?
+
+    Eski sözleşmeyle yazılmış ön işleme yerine geçenler (testlerdeki geçici fonksiyonlar)
+    yalnızca (video_path, meta, progress) alır; onlara work_dir gönderilmez.
+    """
+    try:
+        params = inspect.signature(func).parameters
+    except (TypeError, ValueError):
+        return False
+    return name in params or any(p.kind is inspect.Parameter.VAR_KEYWORD for p in params.values())
 
 
 def _sub_progress(progress: ProgressCallback | None, span: tuple[float, float]) -> ProgressCallback:
@@ -235,7 +249,8 @@ def run(
     try:
         report(0.0, "on_isleme")
         preprocess = _resolve(PREPROCESS_ENTRYPOINT, "Ön işleme")
-        video = preprocess(video_path, meta, _sub_progress(report, _PREPROCESS_SPAN), work_dir=run_dir / "work")
+        pre_kwargs = {"work_dir": run_dir / "work"} if _accepts_kwarg(preprocess, "work_dir") else {}
+        video = preprocess(video_path, meta, _sub_progress(report, _PREPROCESS_SPAN), **pre_kwargs)
         if not isinstance(video, PreprocessedVideo):
             raise PipelineError("Ön işleme PreprocessedVideo döndürmedi.")
         if store and video.info is not None:

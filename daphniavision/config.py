@@ -2,16 +2,19 @@
 
 Sabit sayılar kodun içine gömülmez, buradan okunur.
 
-Bölümler ve sahipleri (her hat yalnızca kendi önekli bölümüne yazar; Ali gözden geçirir):
+Bölümler ve sahipleri (her hat yalnızca kendi bölümüne yazar; Ali gözden geçirir):
   1. Yollar                       : DATA_DIR, RAW_DIR, PROCESSED_DIR, RUNS_DIR, DB_PATH ...   [Ali]
-  2. Ön işleme (PREPROC_*)        : okuma ölçeği, bellek, FFmpeg, FPS/süre sınırları           [Ali]
-  3. Kalite (QUALITY_*)           : bulanıklık, pozlama, kadraj dışı eşikleri                  [Ali]
-  4. Sabitleme (STAB_*)           : global hizalama yöntemi ve eşikleri                        [Ali]
-  5. CLAHE (CLAHE_*)              : kontrast iyileştirme (yalnızca kalp, isteğe bağlı)          [Ali]
-  6. Kalp (HEART_*)               : frekans bandı, filtre derecesi, ısı haritası ölçeği...      [Mustafa]
+  2. Kalp (HEART_*, HEATMAP_*, RHYTHM_*) : frekans bandı, filtre, kayıt koşulları, ısı haritası [Mustafa]
+  3. Ön işleme (PREPROC_*)        : okuma ölçeği, bellek, FFmpeg, FPS/süre sınırları           [Ali]
+  4. Kalite (QUALITY_*)           : bulanıklık, pozlama, kadraj dışı eşikleri                  [Ali]
+  5. Sabitleme (STAB_*)           : global hizalama yöntemi ve eşikleri                        [Ali]
+  6. CLAHE (CLAHE_*)              : kontrast iyileştirme (yalnızca kalp, isteğe bağlı)          [Ali]
   7. Yüzme (SWIM_*)               : plaka ölçüleri, kenar maskesi, hız/donma eşikleri...        [Vahit]
   8. İstatistik (STATS_*)         : test seçimi, EC50 ayarları...                              [Vahit]
   9. Arayüz / rapor (UI_*, REPORT_*)                                                            [Ali]
+
+Kalp bölümü ön işlemeden önce gelir: ön işlemenin kalp için FPS/süre sınırları oradaki
+HEART_* değerlerinden türetilir (aynı sayı iki yerde tutulmaz).
 
 Analiz türüne göre değişen ayarlar sözlük olarak tutulur; anahtarlar AnalysisType değerleridir
 ("kalp", "yuzme"). Okumak için: setting_for(PREPROC_SCALE, meta.analysis_type).
@@ -45,17 +48,65 @@ REPORTS_DIR: Path = PROJECT_ROOT / "reports"
 VIDEO_EXTENSIONS: tuple[str, ...] = (".mp4", ".mov", ".avi", ".mkv")
 
 # ---------------------------------------------------------------------------
-# 2. Ön işleme [Ali]
+# 2. KALP ANALİZİ [Mustafa]
+# ---------------------------------------------------------------------------
+
+# Referans veri seti: data/raw/1-Cardiac physiology comparison/
+#   19 kontrol videosu, 20x objektif, 1280x1024, gri tonlu, H.264, 30 FPS (sabit), 2000 kare (~66,7 sn).
+#   İlk ölçümlerde kalp ~1,0-1,15 Hz (30 FPS'e göre 61-68 BPM) atıyor (video 1 ve 15).
+
+# Kalp frekans bandı (Hz). 1 Hz = 60 BPM.
+# 0,5 Hz = 30 BPM, 9,0 Hz = 540 BPM.
+# Alt sınır referans videolara göre 0,5 Hz: ~1 Hz'lik kalp sinyali bandın içinde kalmalı.
+#   (İlk taslakta 2,0 Hz'ti; o değer bu videolardaki kalp sinyalini tamamen silerdi.)
+#   Alt sınır düştüğü için yavaş vücut kayması daha az elenir; sabitleme ve güvenilirlik skoru önem kazanır.
+# Üst sınır 9 Hz: daha hızlı atan kalpler (ör. ileride gerçek hızda çekilmiş MBG videoları,
+#   kafein: ~420 BPM = 7 Hz) de kapsansın diye korunuyor. 30 FPS'te Nyquist sınırı 15 Hz.
+# Bandın altı (vücut kayması, ışık değişimi) ve üstü (kamera gürültüsü) filtrelenir (RSK-02).
+HEART_BAND_HZ = (0.5, 9.0)
+
+# Butterworth band geçiren filtrenin derecesi.
+# Derece arttıkça bandın kenarları keskinleşir ama sinyal kenarlarında salınım artar.
+# filtfilt sinyali iki kez (ileri + geri) süzdüğü için etkin derece bunun iki katıdır.
+HEART_FILTER_ORDER = 4
+
+# Kayıt koşulları.
+# Nyquist kuralı: bir frekansı yakalamak için en az iki katı hızda örnekleme gerekir.
+# Bandın üst sınırı 9 Hz olduğu için asgari 18 FPS gerekir; 30 FPS güvenli alt sınırdır.
+# Referans videolar 30 FPS.
+HEART_MIN_FPS = 30
+HEART_RECOMMENDED_FPS = 60
+
+# Kayıt süresi (saniye). FFT çözünürlüğü = 1 / süre:
+# 66,7 sn (referans videolar) -> 0,015 Hz = 0,9 BPM; 20 sn -> 0,05 Hz = 3 BPM; 10 sn -> 0,1 Hz = 6 BPM.
+# Bandın alt sınırı 0,5 Hz olduğu için kayıtta en az birkaç tam atım olmalı; 10 sn asgari süre olarak kalıyor.
+HEART_RECORD_SECONDS = 20          # MBG çekim protokolü
+HEART_MIN_RECORD_SECONDS = 10
+
+# Isı haritası hesaplanmadan önce görüntünün kaç kat küçültüleceği.
+# Referans videolar: 1280x1024, 2000 kare, float32: küçültmeden ~10,5 GB;
+# 8 kat küçültünce (160x128) ~164 MB. Kalp küçültülmüş görüntüde hâlâ ~50x37 piksel.
+HEATMAP_DOWNSCALE = 8
+
+# Ritim: bir atım aralığı, ORTANCA (median) aralığın bu katından uzunsa duraksama / atlanan atım sayılır.
+# Ortalama değil ortanca: duraksamalar ortalamayı büyütüp kendi tespitlerini zorlaştırırdı.
+RHYTHM_PAUSE_FACTOR = 1.5
+
+# Güvenilirlik skoru (0-1) bu değerin altındaysa sitede "elle kontrol edin" uyarısı gösterilir.
+HEART_QUALITY_WARN_BELOW = 0.5
+
+# ---------------------------------------------------------------------------
+# 3. Ön işleme [Ali]
 # ---------------------------------------------------------------------------
 
 FFMPEG_BIN: str = os.environ.get("DAPHNIA_FFMPEG", "ffmpeg")
 FFPROBE_BIN: str = os.environ.get("DAPHNIA_FFPROBE", "ffprobe")
 FFMPEG_TIMEOUT_S: int = 1800
 
-# Okuma ölçeği (ekip kararı: her iki türde 0,5). 1080p -> 960x540.
+# Okuma ölçeği (ekip kararı: her iki türde 0,5). 1080p -> 960x540; kalp referans videoları 1280x1024 -> 640x512.
 #   Kalp : 1200 kare x 960x540 ~ 620 MB;  Yüzme: 5400 kare x 960x540 ~ 2,8 GB (diskte, np.memmap)
 PREPROC_SCALE: dict[str, float] = {"kalp": 0.5, "yuzme": 0.5}
-# Kare atlama yok (ekip kararı): kalpte 60 FPS atım zamanlaması, yüzmede 30 FPS hız doğruluğu için gerekli.
+# Kare atlama yok (ekip kararı): kalpte atım zamanlaması, yüzmede hız doğruluğu için tüm kareler gerekli.
 PREPROC_STEP: dict[str, int] = {"kalp": 1, "yuzme": 1}
 # Kareler RAM yerine diskte tutulur (np.memmap); hatlar normal NumPy dizisi gibi kullanır.
 PREPROC_USE_MEMMAP: bool = True
@@ -75,13 +126,14 @@ PREPROC_VFR_GAP_FACTOR: float = 1.5
 PREPROC_TIMESTAMP_COUNT_TOLERANCE: int = 3
 
 # Çekim standardı sınırları (altındaysa uyarı verilir, analiz durdurulmaz).
-MIN_FPS: dict[str, float] = {"kalp": 30.0, "yuzme": 25.0}
-RECOMMENDED_FPS: dict[str, float] = {"kalp": 60.0, "yuzme": 30.0}
-MIN_DURATION_S: dict[str, float] = {"kalp": 15.0, "yuzme": 150.0}
-EXPECTED_DURATION_S: dict[str, float] = {"kalp": 20.0, "yuzme": 180.0}
+# Kalp değerleri Mustafa'nın HEART_* ayarlarından gelir; yüzme değerleri Vahit SWIM_* ekleyince oradan alınmalı.
+MIN_FPS: dict[str, float] = {"kalp": float(HEART_MIN_FPS), "yuzme": 25.0}
+RECOMMENDED_FPS: dict[str, float] = {"kalp": float(HEART_RECOMMENDED_FPS), "yuzme": 30.0}
+MIN_DURATION_S: dict[str, float] = {"kalp": float(HEART_MIN_RECORD_SECONDS), "yuzme": 150.0}
+EXPECTED_DURATION_S: dict[str, float] = {"kalp": float(HEART_RECORD_SECONDS), "yuzme": 180.0}
 
 # ---------------------------------------------------------------------------
-# 3. Kalite kontrolü [Ali]
+# 4. Kalite kontrolü [Ali]
 # ---------------------------------------------------------------------------
 
 QUALITY_ANALYSIS_SCALE: float = 0.5      # kalite ölçümleri karelerin bu oranda küçültülmüş kopyasında yapılır (hız)
@@ -94,7 +146,7 @@ QUALITY_MAX_SHIFT_FRACTION: float = 0.15  # sabitleme kayması kare boyutunun %1
 QUALITY_BAD_FRAME_WARN_RATIO: float = 0.10  # sorunlu kare oranı %10'u aşarsa video geneli uyarı
 
 # ---------------------------------------------------------------------------
-# 4. Sabitleme (yalnızca GLOBAL hizalama) [Ali]
+# 5. Sabitleme (yalnızca GLOBAL hizalama) [Ali]
 # ---------------------------------------------------------------------------
 
 STAB_ENABLED: dict[str, bool] = {"kalp": True, "yuzme": True}
@@ -112,7 +164,7 @@ STAB_AUTO_SAMPLE_EVERY: int = 30         # "auto" modunda dönme kontrolü için
 STAB_AUTO_ROTATION_DEG: float = 0.5      # örneklerde |açı| bunu aşarsa ECC kullanılır
 
 # ---------------------------------------------------------------------------
-# 5. CLAHE [Ali]
+# 6. CLAHE [Ali]
 # ---------------------------------------------------------------------------
 # Kural: BPM sinyali her zaman CLAHE'SİZ kareden (PreprocessedVideo.frames) çıkarılır.
 # CLAHE'li kopya (frames_enhanced) yalnızca ısı haritası ve ekranda gösterim içindir. Yüzmede kullanılmaz.
@@ -120,13 +172,6 @@ STAB_AUTO_ROTATION_DEG: float = 0.5      # örneklerde |açı| bunu aşarsa ECC 
 CLAHE_ENABLED: dict[str, bool] = {"kalp": True, "yuzme": False}
 CLAHE_CLIP_LIMIT: float = 2.0
 CLAHE_TILE_GRID: tuple[int, int] = (8, 8)
-
-# ---------------------------------------------------------------------------
-# 6. Kalp [Mustafa] — değerleri Mustafa ekler (öneriler yol haritasından, yorum satırı olarak)
-# ---------------------------------------------------------------------------
-# HEART_BAND_HZ = (2.0, 9.0)            # 120-540 BPM
-# HEART_FILTER_ORDER = 4
-# HEART_HEATMAP_SCALE = 0.25            # PreprocessedVideo karelerine göre ek küçültme (1080p'ye göre 1/8)
 
 # ---------------------------------------------------------------------------
 # 7. Yüzme [Vahit] — değerleri Vahit ekler
@@ -144,7 +189,8 @@ CLAHE_TILE_GRID: tuple[int, int] = (8, 8)
 # 9. Arayüz / rapor [Ali]
 # ---------------------------------------------------------------------------
 
-LOW_RELIABILITY_THRESHOLD: float = 0.5   # bunun altındaki kalp sonuçlarında 'elle kontrol edin' uyarısı
+# 'Elle kontrol edin' uyarısının eşiği kalp hattının ayarıdır; aynı değer burada ayrıca tutulmaz.
+LOW_RELIABILITY_THRESHOLD: float = HEART_QUALITY_WARN_BELOW
 REPORT_DISCLAIMER: str = "Yalnızca Araştırma ve Eğitim Amaçlıdır — Klinik Tanı İçin Kullanılamaz"
 
 

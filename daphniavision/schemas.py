@@ -85,15 +85,17 @@ ProgressCallback = Callable[[float, str], None]
 
 HEART_ARTIFACT_KEYS: tuple[str, ...] = (
     "signal",           # (n,) ham kalp sinyali
-    "signal_filtered",  # (n,) band geçiren filtreden geçmiş sinyal
     "timestamps",       # (n,) saniye
+    "signal_clean",     # (n,) trend kaldırılmış ve band geçiren filtreden geçmiş sinyal
     "beat_times",       # (k,) her atımın zamanı, saniye
-    "spectrum_freq",    # (m,) Hz
+    "spectrum_freqs",   # (m,) Hz
     "spectrum_power",   # (m,)
-    "heatmap",          # (h', w') float32, ısı haritası ölçeğinde
     "roi_mask",         # (H, W) bool, PreprocessedVideo kare boyutunda
+    "heatmap",          # (h', w') ısı haritası (otomatik ROI'de)
+    "reference_frame",  # (H, W) uint8 ortalama kare; ROI bunun üstüne çizilir
 )
-"""Kalp hattının LineOutput.artifacts içinde kullanacağı sabit anahtar adları (sonuç sayfası ve PDF bunlara güvenir)."""
+"""Kalp hattının (heart.analyze) LineOutput.artifacts içinde döndürdüğü anahtar adları.
+Sonuç sayfası ve PDF bunlara güvenir; adlar heart/__init__.py ile aynı tutulmalı."""
 
 PREPROCESS_ARTIFACT_KEYS: tuple[str, ...] = (
     "pre_timestamps",   # (n,) kare zaman damgaları
@@ -437,24 +439,51 @@ class HeartSignal:
     """(n,) saniye; PreprocessedVideo.timestamps ile aynı."""
     roi_mask: np.ndarray
     """(H, W) bool, PreprocessedVideo kare boyutunda."""
-    valid: np.ndarray | None = None
-    """(n,) bool; kalite bayraklarından türetilir, kötü kareler False. None = hepsi geçerli."""
-    roi_source: str = "auto"
-    """'auto' (ısı haritasından) veya 'manual' (kullanıcının çizdiği)."""
     method: str = "mean_intensity"
-    """Sinyalin çıkarıldığı yöntem: 'mean_intensity', 'frame_diff' veya 'optical_flow'."""
+    """Sinyalin çıkarıldığı yöntem: 'mean_intensity' veya 'optical_flow' ('frame_diff' kaldırıldı)."""
     heatmap: np.ndarray | None = None
-    heatmap_scale: float = 1.0
-    """Isı haritasının PreprocessedVideo karelerine göre ölçeği (ör. 0.25)."""
     snr: float | None = None
+    # --- Kalp hattının eklediği alanlar ---
+    fps: float | None = None
+    """Nominal kare hızı. Verilmezse zaman damgalarından (ortanca kare aralığı) hesaplanır."""
+    valid: np.ndarray | None = None
+    """(n,) bool; False = o karedeki değer güvenilmez (ön işlemenin kalite bayraklarından)."""
+    roi_source: str = "auto"
+    """'auto' (ısı haritasından) veya 'manual' (kullanıcı çizdi)."""
+    # --- Ön işleme tarafının eklediği alan ---
+    heatmap_scale: float = 1.0
+    """Isı haritasının PreprocessedVideo karelerine göre ölçeği (ör. 1/HEATMAP_DOWNSCALE)."""
+
+    def __post_init__(self) -> None:
+        if self.signal.ndim != 1 or self.timestamps.shape != self.signal.shape:
+            raise ValueError("signal ve timestamps aynı uzunlukta 1 boyutlu diziler olmalı")
+        if len(self.timestamps) > 1 and not np.all(np.diff(self.timestamps) > 0):
+            raise ValueError("timestamps kesin artan olmalı")
+        if self.valid is not None and self.valid.shape != self.signal.shape:
+            raise ValueError("valid, signal ile aynı uzunlukta olmalı")
+        if self.roi_mask.ndim != 2 or not self.roi_mask.any():
+            raise ValueError("roi_mask 2 boyutlu ve boş olmayan bir maske olmalı")
+        if self.fps is None:
+            if len(self.timestamps) < 2:
+                raise ValueError("fps verilmedi ve zaman damgalarından hesaplanamıyor")
+            self.fps = float(1.0 / np.median(np.diff(self.timestamps)))
+        if self.fps <= 0:
+            raise ValueError("fps pozitif olmalı")
+
+    @property
+    def duration_s(self) -> float:
+        """İlk ve son örnek arasındaki gerçek süre (+ bir kare süresi)."""
+        if len(self.timestamps) < 2:
+            return 0.0
+        return float(self.timestamps[-1] - self.timestamps[0] + 1.0 / self.fps)
 
 
 @dataclass
 class HeartMetrics:
     """Tek bir kalp videosunun metrikleri (heart_results tablosuna bir satır).
 
-    Yalnızca skaler alanlar içerir; diziler (atım zamanları, spektrum...) LineOutput.artifacts'a
-    HEART_ARTIFACT_KEYS adlarıyla konur.
+    Veritabanına yalnızca skaler alanlar yazılır (storage/db.py: HEART_DB_FIELDS); beat_times ve
+    warnings yazılmaz. Diziler (sinyal, spektrum...) LineOutput.artifacts'a HEART_ARTIFACT_KEYS adlarıyla konur.
     """
 
     bpm: float | None
@@ -468,15 +497,38 @@ class HeartMetrics:
     reliability: float | None = None
     """Güvenilirlik skoru (0-1)."""
     method: str = ""
+    # --- Kalp hattının eklediği alanlar (sonuç sayfası ve rapor için) ---
+    bpm_fft: float | None = None
+    """Frekans analizinden (FFT) BPM. 'bpm' alanı buna eşittir."""
     bpm_peaks: float | None = None
-    """Tepe sayımından bulunan BPM; bpm ile farkı güvenilirlik göstergesidir."""
+    """Atım sayımından BPM (karşılaştırma için). Atım bulunamazsa NaN."""
+    beat_times: np.ndarray | None = None
+    """(atım,) her atımın zamanı, saniye. Dizi olduğu için veritabanına yazılmaz."""
+    duration_s: float | None = None
+    """Analiz edilen süre, saniye."""
+    warnings: list[AnalysisWarning] = field(default_factory=list)
+    """Kalp hattının uyarıları; heart.analyze() bunları LineOutput.warnings'e aktarır. Veritabanına yazılmaz."""
+    # --- Ön işleme tarafının eklediği alanlar (isteğe bağlı; kalp hattı doldurabilir) ---
     peak_freq_hz: float | None = None
-    analyzed_duration_s: float | None = None
+    """Spektrumdaki en güçlü tepenin frekansı (Hz)."""
     snr: float | None = None
     roi_source: str = ""
+    """'auto' veya 'manual'."""
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
+
+    @property
+    def bpm_disagreement(self) -> float:
+        """FFT ile atım sayımı arasındaki fark (BPM). Büyükse sonuç şüphelidir."""
+        if self.bpm_fft is None or self.bpm_peaks is None:
+            return float("nan")
+        return abs(self.bpm_fft - self.bpm_peaks)
+
+    @property
+    def needs_manual_check(self) -> bool:
+        """Güvenilirlik eşiğin altındaysa (veya yoksa) sitede 'elle kontrol edin' uyarısı gösterilir."""
+        return self.reliability is None or self.reliability < config.HEART_QUALITY_WARN_BELOW
 
 
 # ---------------------------------------------------------------------------
