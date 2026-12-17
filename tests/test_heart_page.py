@@ -135,7 +135,37 @@ def test_page_without_heart_shows_error_and_image(site):
     assert not app.exception
     assert any("elle" in e.value for e in app.error)
     assert len(app.metric) == 0
-    assert len(app.get("image")) >= 1
+    assert len(app.get("plotly_chart")) == 1               # görüntü, kalbin çizileceği alanda gösterilir
+
+
+REANALYZE_LABEL = "Bu bölgeyle yeniden analiz et"
+FIX_ROI_LABEL = "Kalp bölgesini elle düzelt"
+
+
+def _button(app, label):
+    return next((b for b in app.button if b.label == label), None)
+
+
+def test_page_without_heart_offers_drawing_the_heart(site):
+    # Kalp bulunamazsa kullanıcı görüntünün üstüne kalbi çizebilmeli; çizmeden düğme çalışmamalı.
+    result = site(make_heart_video(beat_amplitude=0.0, size_pulse=0.0, distractor_depth=0.0))
+    app = _open(result.run_id)
+    assert not app.exception
+    assert len(app.get("plotly_chart")) == 1               # çizim alanı
+    button = _button(app, REANALYZE_LABEL)
+    assert button is not None and button.disabled          # henüz bir şey çizilmedi
+    assert not any("yakında" in c.value for c in app.caption)
+
+
+def test_page_with_heart_can_open_manual_correction(site, heart_video):
+    result = site(heart_video)
+    app = _open(result.run_id)
+    box = next(c for c in app.checkbox if c.label == FIX_ROI_LABEL)
+    assert not box.value and _button(app, REANALYZE_LABEL) is None   # varsayılan: kapalı
+    box.check().run()
+    assert not app.exception
+    assert len(app.get("plotly_chart")) == 3               # sinyal + spektrum + çizim alanı
+    assert _button(app, REANALYZE_LABEL).disabled
 
 
 def test_page_without_selected_run_offers_recent_heart_results(site, heart_video):
