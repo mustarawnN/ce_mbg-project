@@ -8,8 +8,9 @@
 # Yoksa veya kalp sonucu değilse son tamamlanan kalp analizlerinden biri seçtirilir.
 # Sayısal sonuçlar veritabanından (db.load_result), diziler run klasöründen (pipeline.load_artifacts) okunur.
 # Görüntü, grafik ve CSV daphniavision/heart/display.py'de üretilir.
-# Elle ROI düzeltme (yol haritası Aşama 6 [4]) henüz yok.
-# Sorumlu: Mustafa
+# Elle kalp bölgesi: kalp bulunamazsa (veya kullanıcı düzeltmek isterse) görüntünün üstüne fareyle çizilir,
+# çizilen bölgeyle yeniden analiz edilir (daphniavision/heart/manual_roi.py); yeni sonuç açılır.
+# Sorumlu: Mustafa (sayfa), Vahit (elle kalp bölgesi)
 
 from __future__ import annotations
 
@@ -30,13 +31,16 @@ from daphniavision.heart.display import (  # noqa: E402
     signal_figure,
     spectrum_figure,
 )
-from daphniavision.pipeline import load_artifacts  # noqa: E402
+from daphniavision.heart.manual_roi import reanalyze_with_roi, roi_figure, selection_to_mask  # noqa: E402
+from daphniavision.pipeline import PipelineError, load_artifacts  # noqa: E402
 from daphniavision.schemas import AnalysisType, RunStatus, Severity  # noqa: E402
 from daphniavision.storage import db  # noqa: E402
 
 SESSION_RUN_KEY = "current_run_id"
 SELECT_KEY = "heart_result_select"      # sonuç seçim kutusunun oturum anahtarı (yalnız bu sayfa)
 METHOD_LABELS = {"mean_intensity": "Ortalama parlaklık", "optical_flow": "Optik akış"}
+REANALYZE_LABEL = "Bu bölgeyle yeniden analiz et"
+DRAW_HEIGHT_PX = 520             # çizim alanının yüksekliği
 
 
 def tr(value: float | None, digits: int = 1) -> str:
@@ -140,6 +144,48 @@ def heart_image(artifacts, key: str) -> None:
              caption="Sıcak (sarı-kırmızı) yerler kalp frekansında atan bölgeler; beyaz çizgi seçilen kalp bölgesi.")
 
 
+def draw_heart_region(result, artifacts, key: str) -> None:
+    """Kullanıcı kalbin çevresini çizer; düğmeyle aynı video çizilen bölgeyle yeniden analiz edilir."""
+    frame = artifacts.get("reference_frame")
+    if frame is None:
+        st.caption("Bu analiz için görüntü kaydedilmemiş; kalp bölgesi çizilemez.")
+        return
+    st.markdown(
+        "Fareyle **kalbin çevresini çizin** (basılı tutup kalbin etrafında dolaşın). Sağ üstteki "
+        "araçlardan dikdörtgen seçimini de kullanabilirsiniz. Yanlış çizerseniz yeniden çizin; "
+        "son çizdiğiniz bölge kullanılır."
+    )
+    fig = roi_figure(frame, artifacts.get("heatmap"), artifacts.get("roi_mask"))
+    fig.update_layout(height=DRAW_HEIGHT_PX)
+    event = st.plotly_chart(
+        fig, key=f"{key}_draw", on_select="rerun", selection_mode=("lasso", "box"), width="stretch",
+        config={"displaylogo": False, "scrollZoom": False},
+    )
+    mask = selection_to_mask(event.selection if event else None, frame.shape)
+    if mask is None:
+        st.caption("Henüz bir bölge çizilmedi.")
+    else:
+        st.caption(f"Çizilen bölge: {int(mask.sum())} piksel (görüntünün %{tr(100 * mask.mean())}'i).")
+    if not st.button(REANALYZE_LABEL, key=f"{key}_go", type="primary", disabled=mask is None):
+        return
+
+    bar = st.progress(0.0, text="Yeniden analiz başlıyor...")
+
+    def on_progress(fraction: float, stage: str) -> None:
+        bar.progress(min(max(fraction, 0.0), 1.0), text=f"{stage} · %{fraction * 100:.0f}")
+
+    try:
+        new = reanalyze_with_roi(result, mask, progress=on_progress)
+    except (FileNotFoundError, ValueError) as exc:
+        st.error(f"Yeniden analiz başlatılamadı: {exc}")
+        return
+    except PipelineError as exc:
+        st.error(f"Yeniden analiz hata ile bitti: {exc}")
+        return
+    st.session_state[SESSION_RUN_KEY] = new.run_id
+    st.rerun()
+
+
 # ---------------------------------------------------------------------------
 # Sayfa
 # ---------------------------------------------------------------------------
@@ -156,9 +202,9 @@ show_warnings(result)
 h = result.heart
 if h is None:
     # Kalp otomatik bulunamadı: sonuç yok, kullanıcıya videonun görüntüsü gösterilir.
-    st.subheader("Videodaki görüntü")
-    heart_image(artifacts, "noheart")
-    st.caption("Kalp bölgesini elle çizerek yeniden analiz etme özelliği yakında eklenecek.")
+    # Kullanıcı kalbi görüntünün üstüne çizer ve aynı video çizilen bölgeyle yeniden analiz edilir.
+    st.subheader("Kalbi elle işaretleyin")
+    draw_heart_region(result, artifacts, "noheart")
     st.stop()
 
 beat_times = artifacts.get("beat_times", np.array([]))
@@ -178,6 +224,9 @@ left, right = st.columns([1.15, 1])
 with left:
     st.subheader("Kalp nerede bulundu")
     heart_image(artifacts, "heart")
+    if st.checkbox("Kalp bölgesini elle düzelt", key="fix_roi",
+                   help="Kalp yanlış yerde bulunduysa doğru bölgeyi çizip yeniden analiz edin."):
+        draw_heart_region(result, artifacts, "fix")
 with right:
     st.subheader("Ayrıntılar")
     rows = [

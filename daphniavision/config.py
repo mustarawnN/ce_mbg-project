@@ -95,6 +95,10 @@ RHYTHM_PAUSE_FACTOR = 1.5
 # Güvenilirlik skoru (0-1) bu değerin altındaysa sitede "elle kontrol edin" uyarısı gösterilir.
 HEART_QUALITY_WARN_BELOW = 0.5
 
+# Sonuç sayfasında elle çizilen kalp bölgesi en az bu kadar piksel olmalı (analiz edilen kare boyutunda).
+# Daha küçük çizim (ör. yanlışlıkla tek tıklama) kalp bölgesi sayılmaz; sinyal birkaç pikselden çıkmaz.
+HEART_MANUAL_ROI_MIN_PIXELS = 9
+
 # ---------------------------------------------------------------------------
 # 3. Ön işleme [Ali]
 # ---------------------------------------------------------------------------
