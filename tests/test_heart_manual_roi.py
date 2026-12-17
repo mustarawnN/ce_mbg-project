@@ -14,7 +14,7 @@ import pytest
 
 from daphniavision import config, pipeline
 from daphniavision.heart.manual_roi import reanalyze_with_roi, roi_figure, selection_to_mask
-from daphniavision.heart.video_reader import read_video
+from video_helpers import read_video
 from daphniavision.schemas import AnalysisType, ExperimentMeta
 from daphniavision.storage import db
 

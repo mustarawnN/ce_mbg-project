@@ -63,9 +63,15 @@ def test_bandpass_keeps_heart_frequency():
     assert _middle(out).std() / _middle(_sine(1.05)).std() > 0.9
 
 
+def test_bandpass_keeps_a_slowed_heart():
+    """Yüksek dozda madde kalbi yavaşlatabilir; 22 BPM (0,37 Hz) ölçülebilmeli (bant alt ucu 20 BPM)."""
+    out = bandpass(_sine(22 / 60), FPS)
+    assert _middle(out).std() / _middle(_sine(22 / 60)).std() > 0.7
+
+
 @pytest.mark.parametrize("freq_hz", [0.1, 0.2, 13.0])
 def test_bandpass_removes_out_of_band(freq_hz):
-    """0,1-0,2 Hz: vücut kayması / bağırsak; 13 Hz: kamera gürültüsü. Bant 0,5-9 Hz."""
+    """0,1-0,2 Hz: vücut kayması / bağırsak; 13 Hz: kamera gürültüsü. Bant 0,33-9 Hz."""
     out = bandpass(_sine(freq_hz), FPS)
     assert _middle(out).std() / _middle(_sine(freq_hz)).std() < 0.2
 

@@ -25,7 +25,7 @@ from daphniavision.heart.signal_extract import (
     optical_flow_signal,
     signal_snr,
 )
-from daphniavision.heart.video_reader import read_video
+from video_helpers import read_video
 from daphniavision.schemas import HeartSignal, PreprocessedVideo, QualityFlags
 from synthetic import make_heart_video
 
@@ -61,7 +61,8 @@ def _centroid(mask):
 
 
 # ---------------------------------------------------------------------------
-# 4.1 Geçici video okuyucu — heart/video_reader.py
+# 4.1 Video okuma — testlerin yardımcısı (tests/video_helpers.py), Ali'nin ön işlemesini kullanır.
+#     Kalp hattının geçici okuyucusu (heart/video_reader.py) ön işleme gelince silindi.
 # ---------------------------------------------------------------------------
 
 @pytest.fixture

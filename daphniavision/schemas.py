@@ -547,6 +547,8 @@ class GroupSummary:
     mean: float
     sd: float
     pct_change_vs_control: float | None = None
+    p_vs_control: float | None = None
+    """Bu grubun kontrolle karşılaştırılmasının p değeri (kontrolün kendisinde None)."""
 
 
 @dataclass

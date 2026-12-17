@@ -12,7 +12,7 @@ import pytest
 from daphniavision import config, pipeline
 from daphniavision.heart import analyze
 from daphniavision.heart.roi import circle_roi
-from daphniavision.heart.video_reader import read_video
+from video_helpers import read_video
 from daphniavision.schemas import (
     AnalysisType,
     AnalysisWarning,
@@ -20,6 +20,7 @@ from daphniavision.schemas import (
     HeartMetrics,
     LineOutput,
     Overrides,
+    QualityFlags,
     Severity,
 )
 from synthetic import make_heart_video
@@ -77,6 +78,49 @@ def test_analyze_without_heart_asks_for_manual_roi():
     assert "roi_not_found" in codes and codes["roi_not_found"].severity is Severity.ERROR
     # Site kullanıcının kalbi çizebileceği bir görüntü göstermeli
     assert out.artifacts["reference_frame"].shape == video.frames.shape[1:]
+
+
+def _with_quality(video, codes):
+    """Sentetik videoyu, ön işlemenin verdiği uyarılarla birlikte PreprocessedVideo yapar."""
+    pre = video.to_preprocessed()
+    n = pre.frames.shape[0]
+    zeros = np.zeros(n, bool)
+    pre.quality = QualityFlags(
+        blurry=zeros.copy(), too_dark=zeros.copy(), too_bright=zeros.copy(), out_of_frame=zeros.copy(),
+        warnings=[AnalysisWarning(code, f"ön işleme: {code}") for code in codes],
+    )
+    return pre
+
+
+@pytest.mark.parametrize("video_kwargs, code", [
+    ({"fps": 20.0}, "low_fps"),
+    ({"n_frames": 150}, "short_recording"),
+])
+def test_analyze_warns_about_the_recording_when_preprocessing_did_not(heart_video_factory, video_kwargs, code):
+    # Kalp hattı tek başına da (ön işlemesiz) kayıt koşulu uyarısı verebilmeli.
+    out = analyze(heart_video_factory(**video_kwargs).to_preprocessed(), HEART_META)
+    assert code in {w.code for w in out.warnings}
+
+
+@pytest.mark.parametrize("video_kwargs, code", [
+    ({"fps": 20.0}, "low_fps"),
+    ({"n_frames": 150}, "short_recording"),
+])
+def test_analyze_does_not_repeat_a_warning_preprocessing_already_gave(heart_video_factory, video_kwargs, code):
+    # Ali'nin ön işlemesi aynı kodu veriyor; pipeline iki listeyi birleştirdiği için kullanıcı
+    # uyarıyı iki kez görürdü. Ön işleme uyardıysa kalp hattı susar.
+    video = heart_video_factory(**video_kwargs)
+    out = analyze(_with_quality(video, [code]), HEART_META)
+    assert [w.code for w in out.warnings].count(code) == 0
+
+
+def test_analyze_keeps_its_own_warnings_that_preprocessing_does_not_give(heart_video_factory):
+    # Yalnız ön işlemenin ürettiği kodlar susturulur; kalp hattına özel uyarılar kalır.
+    video = heart_video_factory(fps=20.0, n_frames=150)      # hem düşük FPS hem kısa kayıt
+    out = analyze(_with_quality(video, ["low_fps"]), HEART_META)
+    codes = [w.code for w in out.warnings]
+    assert "low_fps" not in codes                            # ön işleme zaten uyardı
+    assert "short_recording" in codes                        # bunu ön işleme vermedi
 
 
 def test_analyze_reports_progress_up_to_one(heart_video):
@@ -137,3 +181,55 @@ def test_pipeline_runs_heart_line_end_to_end(tmp_path, monkeypatch, heart_video)
     assert loaded.heart.bpm == pytest.approx(result.heart.bpm)
     assert loaded.heart.reliability == pytest.approx(result.heart.reliability)
     assert "heatmap" in pipeline.load_artifacts(result)
+
+
+def test_analyze_warns_when_the_measured_rate_is_light_flicker(heart_video):
+    # Bütün görüntü 3 Hz'de yanıp sönerse (Kontrol 13, 19, 20) program bunu kalp sanabiliyordu.
+    video = heart_video
+    frames = video.frames.astype(float) + 25 * np.sin(2 * np.pi * 3.0 * np.asarray(video.timestamps))[:, None, None]
+    pre = video.to_preprocessed()
+    pre.frames = np.clip(frames, 0, 255).astype(np.uint8)
+    out = analyze(pre, HEART_META)
+    codes = {w.code: w for w in out.warnings}
+    assert "illumination_flicker" in codes
+    assert codes["illumination_flicker"].severity is Severity.ERROR
+
+
+def test_analyze_does_not_warn_about_flicker_on_a_clean_video(heart_video):
+    out = analyze(heart_video.to_preprocessed(), HEART_META)
+    assert "illumination_flicker" not in {w.code for w in out.warnings}
+
+
+def test_analyze_measures_a_slowed_heart_when_the_region_is_drawn(heart_video_factory):
+    # Yüksek dozda madde kalbi yavaşlatabilir. Referans videolardaki en yavaş kalp 32 BPM; ölçüm
+    # bandının alt ucu 20 BPM olduğu için bunun altı da ölçülebilmeli.
+    # Kalbi ARAMA bandı 30 BPM'de kaldığından böyle bir kalp otomatik bulunamaz; kullanıcı bölgeyi
+    # elle çizer (sonuç sayfasındaki "Kalbi elle işaretleyin") ve ölçüm yapılır.
+    video = heart_video_factory(bpm=24.0, n_frames=1800)        # 60 sn, 24 atım
+    mask = circle_roi(video.frames.shape[1:], video.heart_center, radius=12)
+    out = analyze(video.to_preprocessed(), HEART_META, Overrides(roi_mask=mask))
+    assert out.heart is not None
+    assert out.heart.bpm == pytest.approx(24.0, abs=3.0)
+
+
+def test_a_slowed_heart_is_not_found_automatically_and_asks_for_drawing(heart_video_factory):
+    # Otomatik arama 30 BPM'in altını görmez: program sessizce yanlış sonuç vermek yerine
+    # kullanıcıdan kalbi çizmesini ister.
+    video = heart_video_factory(bpm=24.0, n_frames=1800)
+    out = analyze(video.to_preprocessed(), HEART_META)
+    assert out.heart is None
+    assert "roi_not_found" in {w.code for w in out.warnings}
+
+
+@pytest.mark.parametrize("overrides, expected", [
+    (None, "auto"),
+    ("manual", "manual"),
+])
+def test_analyze_records_how_the_heart_region_was_found(heart_video, overrides, expected):
+    # Sonuç kaydında ve raporda "otomatik bulundu / elle çizildi" yazabilmek için.
+    if overrides == "manual":
+        mask = circle_roi(heart_video.frames.shape[1:], heart_video.heart_center, radius=10)
+        out = analyze(heart_video.to_preprocessed(), HEART_META, Overrides(roi_mask=mask))
+    else:
+        out = analyze(heart_video.to_preprocessed(), HEART_META)
+    assert out.heart.roi_source == expected

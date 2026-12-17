@@ -56,14 +56,22 @@ VIDEO_EXTENSIONS: tuple[str, ...] = (".mp4", ".mov", ".avi", ".mkv")
 #   İlk ölçümlerde kalp ~1,0-1,15 Hz (30 FPS'e göre 61-68 BPM) atıyor (video 1 ve 15).
 
 # Kalp frekans bandı (Hz). 1 Hz = 60 BPM.
-# 0,5 Hz = 30 BPM, 9,0 Hz = 540 BPM.
-# Alt sınır referans videolara göre 0,5 Hz: ~1 Hz'lik kalp sinyali bandın içinde kalmalı.
+# 0,33 Hz = 20 BPM, 9,0 Hz = 540 BPM.
+# Alt sınır 0,33 Hz: yüksek dozda madde kalbi yavaşlatabilir (referans videolardaki en yavaş kalp
+#   32 BPM). 0,5 Hz'te (30 BPM) yavaşlamış kalp hiç görülemezdi; 0,33 Hz'te 20 BPM'e kadar ölçülür.
+#   Daha aşağısı vücut kaymasının (0,1-0,25 Hz) bandına girer.
 #   (İlk taslakta 2,0 Hz'ti; o değer bu videolardaki kalp sinyalini tamamen silerdi.)
 #   Alt sınır düştüğü için yavaş vücut kayması daha az elenir; sabitleme ve güvenilirlik skoru önem kazanır.
 # Üst sınır 9 Hz: daha hızlı atan kalpler (ör. ileride gerçek hızda çekilmiş MBG videoları,
 #   kafein: ~420 BPM = 7 Hz) de kapsansın diye korunuyor. 30 FPS'te Nyquist sınırı 15 Hz.
 # Bandın altı (vücut kayması, ışık değişimi) ve üstü (kamera gürültüsü) filtrelenir (RSK-02).
-HEART_BAND_HZ = (0.5, 9.0)
+HEART_BAND_HZ = (0.33, 9.0)
+
+# Kalbi ARAMA bandı (ısı haritası ve yöntem seçimi). Ölçüm bandından dar tutulur: alt ucu 0,33 Hz'e
+# indirince ısı haritası yavaş vücut kaymasını "atan bölge" sanıyor ve kalbi yanlış yerde buluyordu
+# (referans video 1'de 61,5 yerine 39,3 BPM). Arama 0,5 Hz'te kalır; kalp bulunduktan sonra ölçüm
+# geniş bantla yapılır, yani yavaşlamış kalp yine ölçülür (gerekirse bölge elle çizilir).
+HEART_SEARCH_BAND_HZ = (0.5, 9.0)
 
 # Butterworth band geçiren filtrenin derecesi.
 # Derece arttıkça bandın kenarları keskinleşir ama sinyal kenarlarında salınım artar.
@@ -94,6 +102,11 @@ RHYTHM_PAUSE_FACTOR = 1.5
 
 # Güvenilirlik skoru (0-1) bu değerin altındaysa sitede "elle kontrol edin" uyarısı gösterilir.
 HEART_QUALITY_WARN_BELOW = 0.5
+
+# Işık titremesi: ölçülen kalp hızındaki salınımın genliği, kalp bölgesinin DIŞINDA da kalptekinin
+# bu katından fazlaysa salınım bütün görüntüdedir, yani kalp değil ışıktır.
+# Ölçülen oran: titremesiz referans videolarda 0,007-0,04; Kontrol 13, 19 ve 20'de 0,38-0,44.
+HEART_FLICKER_MIN_RATIO = 0.15
 
 # Sonuç sayfasında elle çizilen kalp bölgesi en az bu kadar piksel olmalı (analiz edilen kare boyutunda).
 # Daha küçük çizim (ör. yanlışlıkla tek tıklama) kalp bölgesi sayılmaz; sinyal birkaç pikselden çıkmaz.

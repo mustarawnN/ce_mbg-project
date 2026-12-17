@@ -10,6 +10,7 @@ import numpy as np
 from daphniavision.analysis.bpm import power_spectrum
 from daphniavision.analysis.filtering import clean_signal
 from daphniavision.analysis.heart_analysis import analyze_heart_signal
+from daphniavision.heart.flicker import detect_flicker, flicker_warning
 from daphniavision.heart.signal_extract import RoiNotFoundError, extract_heart_signal
 from daphniavision.schemas import (
     AnalysisType,
@@ -21,6 +22,19 @@ from daphniavision.schemas import (
     ProgressCallback,
     Severity,
 )
+
+
+def _without_repeats(warnings: list[AnalysisWarning], video: PreprocessedVideo) -> list[AnalysisWarning]:
+    """Ön işlemenin zaten verdiği uyarıları (aynı kod) kalp hattının listesinden çıkarır.
+
+    Kalp hattı tek başına da çalışabilsin diye uyarıları kendisi üretir (ör. low_fps, short_recording);
+    ön işleme varsa aynı kodları o da üretir ve pipeline iki listeyi birleştirir. Kullanıcı aynı uyarıyı
+    iki kez görmesin diye burada ayıklanır (ekip notu: uyarı kodları ön işlemeye ait).
+    """
+    if video.quality is None:
+        return warnings
+    already = {w.code for w in video.quality.warnings}
+    return [w for w in warnings if w.code not in already]
 
 
 def analyze(
@@ -84,8 +98,13 @@ def analyze(
     # 3. Sinyal analizi: BPM, atımlar, ritim, güvenilirlik.
     report(0.8, "bpm_hesaplaniyor")
     metrics = analyze_heart_signal(signal)
+    metrics.roi_source = signal.roi_source      # "auto" / "manual": sonuç kaydında ve raporda yazar
 
-    # 4. Sonuç sayfası ve rapor için diziler.
+    # 4. Ölçülen hız aslında ışık titremesi mi? (Kontrol 13, 19, 20'de 540 BPM'in nedeni buydu.)
+    flicker = detect_flicker(video.frames, signal, metrics.bpm)
+    warning = flicker_warning(flicker, metrics.bpm)
+
+    # 5. Sonuç sayfası ve rapor için diziler.
     report(0.95, "sonuc_hazirlaniyor")
     clean = clean_signal(signal.signal, signal.timestamps, signal.fps)
     freqs, power = power_spectrum(clean, signal.fps)
@@ -102,4 +121,8 @@ def analyze(
         artifacts["heatmap"] = signal.heatmap
 
     report(1.0, "kalp_analizi_bitti")
-    return LineOutput(heart=metrics, warnings=list(metrics.warnings), artifacts=artifacts)
+    return LineOutput(
+        heart=metrics,
+        warnings=_without_repeats(list(metrics.warnings), video) + ([warning] if warning else []),
+        artifacts=artifacts,
+    )

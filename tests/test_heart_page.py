@@ -13,7 +13,7 @@ from streamlit.testing.v1 import AppTest
 
 from daphniavision import config, pipeline
 from daphniavision.heart.display import beats_csv, overlay_image, signal_figure, spectrum_figure
-from daphniavision.heart.video_reader import read_video
+from video_helpers import read_video
 from daphniavision.schemas import AnalysisType, ExperimentMeta
 from synthetic import make_heart_video
 
@@ -199,3 +199,11 @@ def test_page_with_empty_database_explains_what_to_do(site):
     app = _open()
     assert not app.exception
     assert len(app.info) >= 1 and len(app.metric) == 0
+
+
+def test_page_offers_the_heart_report_as_pdf(site, heart_video):
+    # Sonuç sayfasından tek videonun PDF raporu indirilebilmeli (REQ-09 uyarısı rapordadır).
+    result = site(heart_video.to_preprocessed())
+    app = _open(result.run_id)
+    labels = [b.label for b in app.get("download_button")]
+    assert any("PDF" in label for label in labels)

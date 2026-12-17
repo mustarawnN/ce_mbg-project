@@ -26,7 +26,7 @@ class Heatmap:
 def compute_heatmap(
     frames: np.ndarray,
     fps: float,
-    band_hz: tuple[float, float] = config.HEART_BAND_HZ,
+    band_hz: tuple[float, float] = config.HEART_SEARCH_BAND_HZ,
     downscale: int = 1,
 ) -> Heatmap:
     """Her pikselin "kalp frekansında atma" oranını hesaplar.

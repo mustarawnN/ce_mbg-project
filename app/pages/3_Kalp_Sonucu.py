@@ -33,6 +33,7 @@ from daphniavision.heart.display import (  # noqa: E402
 )
 from daphniavision.heart.manual_roi import reanalyze_with_roi, roi_figure, selection_to_mask  # noqa: E402
 from daphniavision.pipeline import PipelineError, load_artifacts  # noqa: E402
+from daphniavision.reporting.pdf_report import heart_report  # noqa: E402
 from daphniavision.schemas import AnalysisType, RunStatus, Severity  # noqa: E402
 from daphniavision.storage import db  # noqa: E402
 
@@ -40,6 +41,7 @@ SESSION_RUN_KEY = "current_run_id"
 SELECT_KEY = "heart_result_select"      # sonuç seçim kutusunun oturum anahtarı (yalnız bu sayfa)
 METHOD_LABELS = {"mean_intensity": "Ortalama parlaklık", "optical_flow": "Optik akış"}
 REANALYZE_LABEL = "Bu bölgeyle yeniden analiz et"
+PDF_LABEL = "Bu analizin PDF raporunu indir"
 DRAW_HEIGHT_PX = 520             # çizim alanının yüksekliği
 
 
@@ -240,12 +242,22 @@ with right:
         ("Kalp bölgesi", "Otomatik (ısı haritası)" if "heatmap" in artifacts else "Elle çizildi"),
     ]
     st.markdown("| Ölçüm | Değer |\n|---|---|\n" + "\n".join(f"| {k} | {v} |" for k, v in rows))
-    st.download_button(
-        "Atım zamanlarını CSV indir",
-        data=beats_csv(beat_times),
-        file_name=f"kalp_atimlari_{result.run_id[:8]}.csv",
-        mime="text/csv",
-    )
+    csv_col, pdf_col = st.columns(2)
+    with csv_col:
+        st.download_button(
+            "Atım zamanlarını CSV indir",
+            data=beats_csv(beat_times),
+            file_name=f"kalp_atimlari_{result.run_id[:8]}.csv",
+            mime="text/csv",
+        )
+    with pdf_col:
+        st.download_button(
+            PDF_LABEL,
+            data=heart_report(result, artifacts,
+                              original_name=(db.get_video(result.video_id) or {}).get("original_name", "")),
+            file_name=f"kalp_raporu_{result.run_id[:8]}.pdf",
+            mime="application/pdf",
+        )
 
 # 3. Grafikler
 if "signal_clean" in artifacts:

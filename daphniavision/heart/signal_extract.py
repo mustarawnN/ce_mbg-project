@@ -101,7 +101,7 @@ def optical_flow_signal(
 
 
 def signal_snr(
-    values: np.ndarray, fps: float, band_hz: tuple[float, float] = config.HEART_BAND_HZ
+    values: np.ndarray, fps: float, band_hz: tuple[float, float] = config.HEART_SEARCH_BAND_HZ
 ) -> float:
     """Yöntem seçimi için kaba sinyal/gürültü oranı.
 
