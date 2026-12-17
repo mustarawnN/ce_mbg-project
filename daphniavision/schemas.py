@@ -1,8 +1,19 @@
 """Modüller arası veri yapıları (arayüz sözleşmesi).
 
 ExperimentMeta     : formdan girilen deney bilgileri (analiz türü, madde, doz, sıcaklık, yaş, bekleme süresi, plaka şeması...).
+VideoInfo          : ffprobe/OpenCV ile okunan video bilgisi (FPS, kare sayısı, süre, çözünürlük, codec, VFR).
 PreprocessedVideo  : Ali -> Vahit (yüzme) ve Mustafa (kalp)
-                     (sabitlenmiş kareler, isteğe bağlı CLAHE'li kareler, FPS, kare zaman damgaları, kalite bayrakları).
+                     (sabitlenmiş kareler, isteğe bağlı CLAHE'li kareler, FPS, kare zaman damgaları, kalite bayrakları,
+                     sabitleme kaymaları).
+
+ÖN İŞLEME KURALLARI (ekip kararı):
+  - Kareler 0,5 ölçekte okunur ve diskte np.memmap olarak tutulur; hatlar normal NumPy dizisi gibi kullanır.
+    Kareleri DEĞİŞTİRMEYİN (yerinde yazmayın); kopya gerekiyorsa np.array(video.frames[a:b]) kullanın.
+  - Zaman damgaları okunan dosyanın kendisinden alınır (ffprobe); sabit FPS varsayılmaz.
+  - Sabitleme yalnızca GLOBALdir (tüm kare birlikte kaydırılır/döndürülür).
+  - BPM sinyali her zaman `frames` (CLAHE'siz) alanından çıkarılır.
+    Isı haritası ve ekranda gösterim `frames_enhanced` alanını kullanır; None ise `frames` kullanılır.
+  - Piksel ölçüleri `scale` ve `crop` ile orijinal çözünürlüğe çevrilir (bkz. PreprocessedVideo.to_original_px).
 
 Yüzme analizi (Vahit):
   WellLayout        : 24 kuyucuğun etiketi A1..D6, merkezi, yarıçapı, maskesi, piksel/mm ölçeği.
@@ -71,6 +82,27 @@ class Severity(str, Enum):
 
 ProgressCallback = Callable[[float, str], None]
 """İlerleme bildirimi: progress(oran, asama_adi). Oran 0.0-1.0 arasıdır."""
+
+HEART_ARTIFACT_KEYS: tuple[str, ...] = (
+    "signal",           # (n,) ham kalp sinyali
+    "timestamps",       # (n,) saniye
+    "signal_clean",     # (n,) trend kaldırılmış ve band geçiren filtreden geçmiş sinyal
+    "beat_times",       # (k,) her atımın zamanı, saniye
+    "spectrum_freqs",   # (m,) Hz
+    "spectrum_power",   # (m,)
+    "roi_mask",         # (H, W) bool, PreprocessedVideo kare boyutunda
+    "heatmap",          # (h', w') ısı haritası (otomatik ROI'de)
+    "reference_frame",  # (H, W) uint8 ortalama kare; ROI bunun üstüne çizilir
+)
+"""Kalp hattının (heart.analyze) LineOutput.artifacts içinde döndürdüğü anahtar adları.
+Sonuç sayfası ve PDF bunlara güvenir; adlar heart/__init__.py ile aynı tutulmalı."""
+
+PREPROCESS_ARTIFACT_KEYS: tuple[str, ...] = (
+    "pre_timestamps",   # (n,) kare zaman damgaları
+    "pre_motion",       # (n, 3) sabitleme kaymaları dx, dy (piksel), açı (derece)
+    "pre_bad_frames",   # (n,) bool, herhangi bir kalite bayrağı True olan kareler
+)
+"""Pipeline'ın ön işleme çıktısından run klasörüne kendiliğinden yazdığı artefaktlar."""
 
 
 # ---------------------------------------------------------------------------
@@ -198,6 +230,39 @@ class Overrides:
 
 
 @dataclass
+class VideoInfo:
+    """Bir video dosyasının teknik bilgisi (preprocessing.video_io.probe).
+
+    width/height ekranda görünen yöndedir (telefonun döndürme bilgisi uygulanmış).
+    frame_times: ffprobe'dan okunan, sıralanmış kare zamanları (saniye, ilk kare 0); okunamazsa None.
+    """
+
+    path: str
+    fps: float
+    n_frames: int
+    duration_s: float
+    width: int
+    height: int
+    codec: str = ""
+    rotation: int = 0
+    is_vfr: bool = False
+    frame_interval_cv: float | None = None
+    """Kare aralıklarının değişkenlik katsayısı (std/ortalama); VFR tespitinde kullanılır."""
+    source: str = "ffprobe"
+    """Bilginin nereden okunduğu: 'ffprobe' veya 'opencv' (FFmpeg kurulu değilse)."""
+    frame_times: np.ndarray | None = None
+
+    def to_dict(self) -> dict[str, Any]:
+        """JSON'a yazılabilir özet (frame_times hariç)."""
+        return {
+            "path": self.path, "fps": self.fps, "n_frames": self.n_frames, "duration_s": self.duration_s,
+            "width": self.width, "height": self.height, "codec": self.codec, "rotation": self.rotation,
+            "is_vfr": self.is_vfr, "frame_interval_cv": self.frame_interval_cv, "source": self.source,
+        }
+
+
+
+@dataclass
 class QualityFlags:
     """Kare başına kalite bayrakları ve video geneli uyarılar.
 
@@ -208,7 +273,12 @@ class QualityFlags:
     too_dark: np.ndarray
     too_bright: np.ndarray
     out_of_frame: np.ndarray
+    """Sabitleme kayması çok büyük ya da kare hizalanamadı (canlı/plaka kadrajdan kaçmış olabilir)."""
     warnings: list[AnalysisWarning] = field(default_factory=list)
+    sharpness: np.ndarray | None = None
+    """(n,) kare başına Laplace varyansı (netlik); güvenilirlik skorunda kullanılabilir."""
+    brightness: np.ndarray | None = None
+    """(n,) kare başına ortalama parlaklık (0-255)."""
 
     @property
     def bad_frames(self) -> np.ndarray:
@@ -232,14 +302,22 @@ class PreprocessedVideo:
     """Ön işlemeden geçmiş video.
 
     frames            : (n_frames, H, W) uint8 gri tonlu, global olarak sabitlenmiş, CLAHE UYGULANMAMIŞ kareler.
-                        Kalp sinyali (BPM) bundan çıkarılır.
-    frames_enhanced   : aynı boyutta CLAHE'li kareler veya None. Isı haritası ve ekranda gösterim için.
+                        Genelde diskteki bir np.memmap'tir (salt okunur kabul edin). Kalp sinyali (BPM) bundan çıkarılır.
+    frames_enhanced   : aynı boyutta CLAHE'li kareler veya None (yalnızca kalpte, ayar açıksa dolar).
+                        Isı haritası ve ekranda gösterim için.
     timestamps        : (n_frames,) float64, her karenin GERÇEK zamanı (saniye, ilk kare 0). Sabit FPS varsayılmaz.
     fps               : nominal kare hızı (ffprobe).
     scale             : okumada uygulanan küçültme oranı (1.0 = orijinal). Piksel ölçüleri bu boyuttadır.
     crop              : okumada uygulanan kırpma (x, y, w, h), orijinal piksel cinsinden; yoksa None.
     original_size     : orijinal çözünürlük (genişlik, yükseklik).
-    is_vfr            : kaynak video değişken kare hızlı mı.
+    is_vfr            : kaynak video değişken kare hızlı mı (öyleyse FFmpeg ile sabit FPS'e çevrilip okunmuştur).
+    motion            : (n_frames, 3) float32 sabitleme kaymaları: dx, dy (piksel, `frames` ölçeğinde), açı (derece).
+                        Sabitleme kapalıysa None.
+    source_path       : kullanıcının yüklediği orijinal dosya.
+    read_path         : karelerin gerçekten okunduğu dosya (normalize edildiyse data/processed/normalized/...).
+    info              : kaynak videonun VideoInfo bilgisi.
+    settings          : kullanılan ön işleme ayarları (tekrarlanabilirlik için run klasörüne yazılır).
+    temp_files        : np.memmap kare dosyaları; pipeline run bitince preprocessing.release() ile siler.
     """
 
     frames: np.ndarray
@@ -252,6 +330,11 @@ class PreprocessedVideo:
     is_vfr: bool = False
     frames_enhanced: np.ndarray | None = None
     quality: QualityFlags | None = None
+    motion: np.ndarray | None = None
+    read_path: str = ""
+    info: VideoInfo | None = None
+    settings: dict[str, Any] = field(default_factory=dict)
+    temp_files: list[str] = field(default_factory=list)
 
     def __post_init__(self) -> None:
         if self.frames.ndim != 3:
@@ -263,6 +346,18 @@ class PreprocessedVideo:
             raise ValueError("frames_enhanced, frames ile aynı boyutta olmalı")
         if self.quality is not None and len(self.quality.blurry) != n:
             raise ValueError("kalite bayrakları kare sayısıyla aynı uzunlukta olmalı")
+        if self.motion is not None and self.motion.shape != (n, 3):
+            raise ValueError(f"motion (n, 3) olmalı, gelen boyut: {self.motion.shape}")
+
+    def to_original_px(self, x: float, y: float) -> tuple[float, float]:
+        """`frames` koordinatındaki bir noktayı orijinal video piksel koordinatına çevirir."""
+        ox, oy = (self.crop[0], self.crop[1]) if self.crop else (0, 0)
+        return ox + x / self.scale, oy + y / self.scale
+
+    @property
+    def enhanced_or_raw(self) -> np.ndarray:
+        """Isı haritası/gösterim için: CLAHE'li kareler varsa onlar, yoksa ham kareler."""
+        return self.frames_enhanced if self.frames_enhanced is not None else self.frames
 
     @property
     def n_frames(self) -> int:
@@ -336,11 +431,14 @@ class LocomotionMetrics:
 
 @dataclass
 class HeartSignal:
-    """Görüntü tarafından sinyal tarafına geçen kalp sinyali."""
+    """Görüntü tarafından (heart/) sinyal tarafına (analysis/) geçen kalp sinyali."""
 
     signal: np.ndarray
+    """(n,) float64 ham sinyal; PreprocessedVideo.frames (CLAHE'siz) karelerinden çıkarılır."""
     timestamps: np.ndarray
+    """(n,) saniye; PreprocessedVideo.timestamps ile aynı."""
     roi_mask: np.ndarray
+    """(H, W) bool, PreprocessedVideo kare boyutunda."""
     method: str = "mean_intensity"
     """Sinyalin çıkarıldığı yöntem: 'mean_intensity' veya 'optical_flow' ('frame_diff' kaldırıldı)."""
     heatmap: np.ndarray | None = None
@@ -352,6 +450,9 @@ class HeartSignal:
     """(n,) bool; False = o karedeki değer güvenilmez (ön işlemenin kalite bayraklarından)."""
     roi_source: str = "auto"
     """'auto' (ısı haritasından) veya 'manual' (kullanıcı çizdi)."""
+    # --- Ön işleme tarafının eklediği alan ---
+    heatmap_scale: float = 1.0
+    """Isı haritasının PreprocessedVideo karelerine göre ölçeği (ör. 1/HEATMAP_DOWNSCALE)."""
 
     def __post_init__(self) -> None:
         if self.signal.ndim != 1 or self.timestamps.shape != self.signal.shape:
@@ -379,9 +480,14 @@ class HeartSignal:
 
 @dataclass
 class HeartMetrics:
-    """Tek bir kalp videosunun metrikleri (heart_results tablosuna bir satır)."""
+    """Tek bir kalp videosunun metrikleri (heart_results tablosuna bir satır).
+
+    Veritabanına yalnızca skaler alanlar yazılır (storage/db.py: HEART_DB_FIELDS); beat_times ve
+    warnings yazılmaz. Diziler (sinyal, spektrum...) LineOutput.artifacts'a HEART_ARTIFACT_KEYS adlarıyla konur.
+    """
 
     bpm: float | None
+    """FFT/Welch spektrumunun en güçlü tepesinden bulunan BPM."""
     beat_count: int | None
     ibi_mean_s: float | None = None
     ibi_sd_s: float | None = None
@@ -391,17 +497,23 @@ class HeartMetrics:
     reliability: float | None = None
     """Güvenilirlik skoru (0-1)."""
     method: str = ""
-    # --- Kalp hattının eklediği alanlar (veritabanına yazılmaz; sonuç sayfası ve rapor için) ---
+    # --- Kalp hattının eklediği alanlar (sonuç sayfası ve rapor için) ---
     bpm_fft: float | None = None
     """Frekans analizinden (FFT) BPM. 'bpm' alanı buna eşittir."""
     bpm_peaks: float | None = None
     """Atım sayımından BPM (karşılaştırma için). Atım bulunamazsa NaN."""
     beat_times: np.ndarray | None = None
-    """(atım,) her atımın zamanı, saniye."""
+    """(atım,) her atımın zamanı, saniye. Dizi olduğu için veritabanına yazılmaz."""
     duration_s: float | None = None
     """Analiz edilen süre, saniye."""
     warnings: list[AnalysisWarning] = field(default_factory=list)
-    """Kalp hattının uyarıları; heart.analyze() bunları LineOutput.warnings'e aktarır."""
+    """Kalp hattının uyarıları; heart.analyze() bunları LineOutput.warnings'e aktarır. Veritabanına yazılmaz."""
+    # --- Ön işleme tarafının eklediği alanlar (isteğe bağlı; kalp hattı doldurabilir) ---
+    peak_freq_hz: float | None = None
+    """Spektrumdaki en güçlü tepenin frekansı (Hz)."""
+    snr: float | None = None
+    roi_source: str = ""
+    """'auto' veya 'manual'."""
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -509,7 +621,7 @@ class AnalysisResult:
 
     @property
     def low_reliability(self) -> bool:
-        """Sitede 'elle kontrol edin' uyarısı gösterilmeli mi (eşik: 0.5, config'e taşınabilir)."""
+        """Sitede 'elle kontrol edin' uyarısı gösterilmeli mi (eşik: config.LOW_RELIABILITY_THRESHOLD)."""
         if self.heart is not None and self.heart.reliability is not None:
-            return self.heart.reliability < 0.5
+            return self.heart.reliability < config.LOW_RELIABILITY_THRESHOLD
         return False

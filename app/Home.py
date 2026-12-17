@@ -106,7 +106,7 @@ if recent:
             for r in recent
         ],
         hide_index=True,
-        use_container_width=True,
+        width="stretch",
     )
 
 st.caption(f"Veritabanı: `{db_path}`")

@@ -9,6 +9,8 @@
 -- manual_counts  : doğrulama için MBG ekibinin elle saydığı atımlar
 -- manual_tracks  : doğrulama için elle işaretlenmiş kuyucuk koordinatları (yer gerçeği)
 -- Tüm CREATE komutları IF NOT EXISTS'tir; db.init_db() güvenle tekrar çalıştırılabilir.
+-- Var olan bir veritabanına sonradan eklenen sütunlar db.py içindeki _ADDED_COLUMNS ile ALTER TABLE yapılır;
+-- buraya sütun eklerseniz oraya da ekleyin.
 -- Sorumlu: Ali
 
 PRAGMA foreign_keys = ON;
@@ -36,6 +38,13 @@ CREATE TABLE IF NOT EXISTS videos (
     wait_time_min   REAL,
     notes           TEXT    NOT NULL DEFAULT '',
     meta_json       TEXT    NOT NULL,           -- ExperimentMeta.to_dict() (plaka şeması dahil)
+    -- Video bilgisi (ön işlemede ffprobe ile doldurulur; koşul farkı uyarıları ve geçmiş için)
+    fps             REAL,
+    duration_s      REAL,
+    width           INTEGER,
+    height          INTEGER,
+    codec           TEXT,
+    is_vfr          INTEGER,
     created_at      TEXT    NOT NULL DEFAULT (datetime('now'))
 );
 CREATE INDEX IF NOT EXISTS idx_videos_series    ON videos(series_id);
@@ -69,7 +78,14 @@ CREATE TABLE IF NOT EXISTS heart_results (
     rmssd_s      REAL,
     pause_count  INTEGER,
     reliability  REAL,
-    method       TEXT    NOT NULL DEFAULT ''
+    method       TEXT    NOT NULL DEFAULT '',
+    bpm_fft              REAL,              -- FFT ile BPM (bpm ile aynı)
+    bpm_peaks            REAL,              -- tepe sayımından BPM
+    duration_s           REAL,              -- analiz edilen süre
+    peak_freq_hz         REAL,
+    snr                  REAL,
+    roi_source           TEXT NOT NULL DEFAULT ''
+    -- HeartMetrics.beat_times ve warnings burada tutulmaz (artifacts.npz / analysis_runs.warnings_json)
 );
 
 CREATE TABLE IF NOT EXISTS well_results (
