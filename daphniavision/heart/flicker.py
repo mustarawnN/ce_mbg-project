@@ -1,12 +1,23 @@
 # Işık titremesinin bulunması.
 # Bazı kayıtlarda görüntünün TAMAMI düzenli olarak yanıp söner (şebeke frekansı, floresan lamba veya
 # sıkıştırma). Titreme kalp bölgesinde de göründüğü için kalp atımı sanılabilir: referans videolarda
-# (Kontrol 13, 19, 20) bu yüzden 540 BPM ölçülüyordu. Güvenilirlik skoru bu sonuçları zaten düşük
-# puanlıyordu ama nedenini söylemiyordu; buradaki kontrol nedeni açıkça bildirir.
+# (Kontrol 8, 19, 20) bu yüzden 540 BPM ölçülüyordu.
 #
-# Fikir: kalp yalnız kalp bölgesinde atar. Ölçülen frekanstaki salınımın genliği kalp bölgesinin
-# DIŞINDA da kalptekine yakınsa, bu kalp değil ışıktır.
-# Referans videolarda ölçülen oran: titremesizlerde 0,007-0,04; Kontrol 13, 19 ve 20'de 0,38-0,44.
+# ÖLÇÜT: salınım kadranda TOPLANMIŞ mı, DAĞINIK mı? (en güçlü %5 noktada enerjinin ne kadarı var?
+# tamamen düzgün dağılmış bir haritada bu %5'tir, tek noktada toplanmışta 1'e yaklaşır.)
+# Kalp küçük bir organdır: attığı frekanstaki salınımın enerjisi birkaç noktada toplanır. Işık
+# titremesi ise kadranın her yerini aynı anda etkiler, enerji her yere yayılır.
+# 22 gerçek videoda ölçüldü — enerjinin en güçlü %5 noktada toplanan kısmı:
+#   titremeyle bozulmuş videolar : %16-24
+#   kalbin gerçekten attığı videolar: %50-90
+# Eşik ikisinin ortasına kondu (config.HEART_FLICKER_MIN_CONCENTRATION).
+#
+# NEDEN ESKİ YÖNTEM BIRAKILDI: Önce "kalbin dışındaki salınım içerdekine yakın mı?" diye bakılıyordu.
+# Ama kalp attıkça hayvanın GÖVDESİ de oynar, üstelik video sıkıştırması kalbin ritmini bütün kareye
+# zayıfça yayar. Gerçek bir videoda (Ethanol__0.5_Kalp-1-v2) kalp 207 BPM'de düzgün atarken bu yüzden
+# yanlış alarm verildi. Ölçümler kameranın oynamadığını gösterdi (mikroskop çemberinde salınım 0,129,
+# kalpte 1,727), ama dış/iç oranı yine de 0,41 çıkıyordu — gerçek titremelerdeki 0,46-0,49 ile
+# neredeyse aynı. Blokların sessiz çeyreğine bakmak da ayırmadı. Toplanmışlık ikisini net ayırıyor.
 # Sorumlu: Kalp hattı Mustafa'nın; bu kontrolü Vahit yazdı.
 
 from __future__ import annotations
@@ -20,6 +31,8 @@ from daphniavision.analysis.filtering import clean_signal
 from daphniavision.schemas import AnalysisWarning, HeartSignal, Severity
 
 PIXEL_STRIDE = 4             # parlaklık ölçülürken her yönde kaç pikselde bir örnek alınır (hız için)
+TOP_FRACTION = 0.05          # "en güçlü %5": enerjinin ne kadarının burada toplandığına bakılır
+FIELD_MIN_BRIGHTNESS = 0.25  # kadranın ortanca parlaklığının bu kadarından karanlık yerler sayılmaz
 
 
 @dataclass(frozen=True)
@@ -27,7 +40,7 @@ class Flicker:
     """Görüntünün tamamında görülen, kalp sanılan parlaklık salınımı."""
 
     freq_hz: float
-    ratio: float             # kalp bölgesi dışındaki genliğin kalptekine oranı (1'e yaklaştıkça ışık)
+    concentration: float     # enerjinin en güçlü %5 noktada toplanan kısmı (0'a yaklaştıkça ışık)
 
     @property
     def bpm(self) -> float:
@@ -35,19 +48,41 @@ class Flicker:
         return self.freq_hz * 60.0
 
 
-def frame_brightness(frames: np.ndarray, roi_mask: np.ndarray | None = None) -> np.ndarray:
-    """Kare başına ortalama parlaklık. roi_mask verilirse o bölgenin DIŞI ölçülür (kalp hariç).
+def amplitude_map(frames: np.ndarray, fps: float, bpm: float) -> np.ndarray:
+    """Her nokta için verilen BPM'deki salınım genliği.
 
-    Büyük videolarda bütün pikselleri toplamak pahalı olduğu için PIXEL_STRIDE kadar atlanarak
-    örneklenir; ortalama parlaklık için bu yeterlidir.
+    Bütün spektrumu hesaplamak yerine yalnız o frekanstaki sinüs/kosinüs izdüşümü alınır; aranan
+    tek bir frekans olduğu için bu hem yeterli hem çok daha hızlıdır. Hız için PIXEL_STRIDE kadar
+    atlanarak örneklenir.
     """
-    sample = frames[:, ::PIXEL_STRIDE, ::PIXEL_STRIDE]
-    if roi_mask is None:
-        return sample.reshape(len(frames), -1).mean(axis=1).astype(np.float64)
-    outside = ~roi_mask[::PIXEL_STRIDE, ::PIXEL_STRIDE]
-    if not outside.any():                       # kalp bütün görüntüyü kaplıyorsa dışarısı yok
-        return sample.reshape(len(frames), -1).mean(axis=1).astype(np.float64)
-    return sample[:, outside].mean(axis=1).astype(np.float64)
+    sample = frames[:, ::PIXEL_STRIDE, ::PIXEL_STRIDE].astype(np.float32)
+    t = np.arange(len(sample), dtype=np.float32) / float(fps)
+    window = np.hanning(len(sample)).astype(np.float32)
+    açı = 2.0 * np.pi * (bpm / 60.0) * t
+    merkezli = sample - sample.mean(axis=0)
+    gerçek = np.tensordot(np.cos(açı) * window, merkezli, axes=(0, 0))
+    sanal = np.tensordot(np.sin(açı) * window, merkezli, axes=(0, 0))
+    return np.hypot(gerçek, sanal) / (window.sum() / 2)
+
+
+def concentration(amplitudes: np.ndarray, field: np.ndarray | None = None) -> float:
+    """Salınım enerjisinin ne kadarı en güçlü %5 noktada toplanmış? (0 = her yere yayılmış, 1 = tek nokta)
+
+    field verilirse yalnız oradaki noktalar sayılır (mikroskop kadranının karanlık dışı elenir).
+    Enerji genliğin karesidir; kare almak güçlü noktaları öne çıkarır, tam da aradığımız ayrım budur.
+    """
+    değerler = np.asarray(amplitudes, dtype=np.float64)
+    değerler = değerler[np.asarray(field, bool)] if field is not None else değerler.ravel()
+    if değerler.size < 20:
+        return 1.0                                   # ölçecek kadar nokta yok: titreme deme
+    enerji = değerler ** 2
+    toplam = enerji.sum()
+    if toplam <= 0:
+        return 1.0
+    # En güçlü %5 SIRALAMAYLA seçilir, değer eşiğiyle değil: harita tam düz olduğunda (tam da
+    # titreme durumu) eşik bütün noktaları seçer ve ölçü tersine dönerdi.
+    kaç = max(1, int(round(TOP_FRACTION * değerler.size)))
+    return float(np.sort(enerji)[-kaç:].sum() / toplam)
 
 
 def amplitude_at(values: np.ndarray, fps: float, bpm: float) -> float:
@@ -67,29 +102,28 @@ def detect_flicker(
     frames: np.ndarray,
     signal: HeartSignal,
     bpm: float,
-    min_ratio: float | None = None,
+    min_concentration: float | None = None,
 ) -> Flicker | None:
     """Ölçülen kalp hızının aslında ışık titremesi olup olmadığına bakar.
 
-    Ölçülen frekanstaki salınımın genliği kalp bölgesinin içinde ve dışında ayrı ayrı hesaplanır.
-    Dışarıdaki genlik içerdekinin config.HEART_FLICKER_MIN_RATIO katından fazlaysa salınım bütün
-    görüntüdedir, yani ışıktır.
+    Ölçülen frekanstaki salınımın kadrandaki haritası çıkarılır. Enerji birkaç noktada toplanmışsa
+    bu bir organdır (kalp); kadrana yayılmışsa ışıktır.
 
     Döndürür: titreme varsa Flicker, yoksa None.
     """
-    limit = config.HEART_FLICKER_MIN_RATIO if min_ratio is None else min_ratio
+    limit = (
+        config.HEART_FLICKER_MIN_CONCENTRATION if min_concentration is None else min_concentration
+    )
     if not np.isfinite(bpm) or bpm <= 0 or len(frames) < 4:
         return None
-    timestamps = np.asarray(signal.timestamps, dtype=float)
-    inside = amplitude_at(clean_signal(signal.signal, timestamps, signal.fps), signal.fps, bpm)
-    if inside <= 0:
+    ortalama = frames[:, ::PIXEL_STRIDE, ::PIXEL_STRIDE].astype(np.float32).mean(axis=0)
+    kadran = ortalama >= FIELD_MIN_BRIGHTNESS * float(np.median(ortalama))
+    if kadran.sum() < 20:
         return None
-    outside_values = frame_brightness(frames, signal.roi_mask)
-    outside = amplitude_at(clean_signal(outside_values, timestamps, signal.fps), signal.fps, bpm)
-    ratio = outside / inside
-    if ratio < limit:
+    toplanma = concentration(amplitude_map(frames, signal.fps, bpm), kadran)
+    if toplanma >= limit:
         return None
-    return Flicker(freq_hz=bpm / 60.0, ratio=float(ratio))
+    return Flicker(freq_hz=bpm / 60.0, concentration=float(toplanma))
 
 
 def flicker_warning(flicker: Flicker | None, bpm: float) -> AnalysisWarning | None:

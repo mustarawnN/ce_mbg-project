@@ -114,7 +114,10 @@ HEART_QUALITY_WARN_BELOW = 0.5
 # Işık titremesi: ölçülen kalp hızındaki salınımın genliği, kalp bölgesinin DIŞINDA da kalptekinin
 # bu katından fazlaysa salınım bütün görüntüdedir, yani kalp değil ışıktır.
 # Ölçülen oran: titremesiz referans videolarda 0,007-0,04; Kontrol 13, 19 ve 20'de 0,38-0,44.
-HEART_FLICKER_MIN_RATIO = 0.15
+# Titreme denetimi: ölçülen frekanstaki salınım enerjisinin en güçlü %5 noktada toplanan kısmı
+# bunun altındaysa salınım kadrana yayılmıştır, yani kalp değil ışıktır. 22 gerçek videoda ölçüldü:
+# titremeli videolarda %16-24, kalbin gerçekten attığı videolarda %50-90.
+HEART_FLICKER_MIN_CONCENTRATION = 0.35
 
 # Sonuç sayfasında elle çizilen kalp bölgesi en az bu kadar piksel olmalı (analiz edilen kare boyutunda).
 # Daha küçük çizim (ör. yanlışlıkla tek tıklama) kalp bölgesi sayılmaz; sinyal birkaç pikselden çıkmaz.
