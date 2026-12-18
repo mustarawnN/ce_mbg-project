@@ -1,7 +1,10 @@
 # Kalp bölgesinin (ROI) seçimi (yol haritası 4.3).
 # Isı haritasından kalp maskesini otomatik çıkarır (eşikleme, morfolojik temizlik, en büyük bileşen).
+# Seçilen bölge ODAK DIŞI ise kabul edilmez: kalp dokusu daima odaktadır, bulanık bir kütlenin
+# salınımı kalp değildir (bkz. heart/focus.py). Böyle bir durumda None döner ve kullanıcıdan
+# kalbi elle işaretlemesi istenir — yanlış yer göstermektense sormak yeğdir.
 # Otomatik seçim başarısız olursa kullanıcının sitede çizdiği daire/çokgenden maske üretir.
-# Sorumlu: Mustafa
+# Sorumlu: Mustafa (odak denetimini Vahit ekledi)
 
 from __future__ import annotations
 
@@ -9,13 +12,21 @@ import cv2
 import numpy as np
 from scipy import ndimage
 
+from daphniavision import config
+from daphniavision.heart.focus import focus_rank
+
 # Yumuşatılmış ısı haritasının en yüksek değeri bunun altındaysa "kalp bulunamadı" denir.
 # Deneme: kalp olan sentetik videolarda tepe 0,34-0,83 (titreşimli olanlar en düşük), kalpsiz yalnız
 # gürültülü videolarda 0,01-0,03. Gerçek videolarla (Aşama 5) gözden geçirilecek.
 AUTO_ROI_MIN_PEAK = 0.2
 
 
-def auto_roi(heatmap: np.ndarray, min_peak: float = AUTO_ROI_MIN_PEAK) -> np.ndarray | None:
+def auto_roi(
+    heatmap: np.ndarray,
+    min_peak: float = AUTO_ROI_MIN_PEAK,
+    sharpness: np.ndarray | None = None,
+    min_rank: float = config.HEART_FOCUS_MIN_RANK,
+) -> np.ndarray | None:
     """Isı haritasından kalp maskesini çıkarır.
 
     Önerilen adımlar:
@@ -25,6 +36,11 @@ def auto_roi(heatmap: np.ndarray, min_peak: float = AUTO_ROI_MIN_PEAK) -> np.nda
       4. Morfolojik açma + kapama (scipy.ndimage.binary_opening / binary_closing): kırıntıları sil,
          delikleri kapat.
       5. Bağlı bileşenler (scipy.ndimage.label) arasından EN BÜYÜĞÜNÜ al: tek bir kalp maskesi.
+      6. sharpness verilmişse: bulunan bölge karenin min_rank'inden daha net değilse None döndür
+         (odak dışı bölge kalp olamaz; kullanıcıdan elle işaretlemesi istenir).
+
+    sharpness: heart/focus.py'nin sharpness_map() çıktısı (haritayla aynı boyutta). Verilmezse
+    odak denetimi yapılmaz ve davranış eskisi gibi olur.
 
     Döndürür: (H, W) bool maske (tek parça) veya None.
     """
@@ -49,7 +65,17 @@ def auto_roi(heatmap: np.ndarray, min_peak: float = AUTO_ROI_MIN_PEAK) -> np.nda
     if n_parts == 0:
         return None
     sizes = ndimage.sum(mask, labels, index=range(1, n_parts + 1))
-    return labels == (1 + int(np.argmax(sizes)))
+    best = labels == (1 + int(np.argmax(sizes)))
+
+    # 6. Odak denetimi: bulanık bir bölge kalp olamaz; emin olamıyorsak elle çizim isteriz.
+    if sharpness is not None:
+        if np.shape(sharpness) != best.shape:
+            raise ValueError(
+                f"Netlik haritasının boyutu {np.shape(sharpness)}, ısı haritasınınki {best.shape}."
+            )
+        if focus_rank(sharpness, best) < min_rank:
+            return None
+    return best
 
 
 def circle_roi(shape: tuple[int, int], center: tuple[float, float], radius: float) -> np.ndarray:

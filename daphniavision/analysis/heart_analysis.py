@@ -13,7 +13,7 @@ from daphniavision.analysis.bpm import bpm_from_beats, detect_beats, estimate_bp
 from daphniavision.analysis.filtering import clean_signal
 from daphniavision.analysis.quality_score import quality_score
 from daphniavision.analysis.rhythm import rhythm_metrics
-from daphniavision.schemas import AnalysisWarning, HeartMetrics, HeartSignal
+from daphniavision.schemas import AnalysisWarning, HeartMetrics, HeartSignal, Severity
 
 # İki BPM yöntemi bundan fazla ayrışırsa kullanıcı uyarılır (yarı / iki kat frekans hatası işareti olabilir).
 DISAGREEMENT_WARN_FRACTION = 0.1
@@ -28,7 +28,8 @@ def analyze_heart_signal(signal: HeartSignal) -> HeartMetrics:
       3. bpm.detect_beats                (atım zamanları) + bpm.bpm_from_beats (ikinci BPM)
       4. rhythm.rhythm_metrics           (ritim; < 3 atımda ibi_* alanları None kalır)
       5. quality_score.quality_score     (0-1, HeartMetrics.reliability)
-      6. Uyarılar: düşük güvenilirlik, iki BPM'in uyuşmaması, kısa kayıt (config.HEART_MIN_RECORD_SECONDS)
+      6. Uyarılar: düşük güvenilirlik, iki BPM'in uyuşmaması, kaçırılan atım,
+         kısa kayıt (config.HEART_MIN_RECORD_SECONDS)
     signal.valid verilmişse geçersiz kareler kalite skoruna yansıtılır.
 
     2'den az atım bulunursa tepe sayımından BPM hesaplanamaz: bpm_peaks = NaN olur ve
@@ -42,7 +43,8 @@ def analyze_heart_signal(signal: HeartSignal) -> HeartMetrics:
     beat_times = detect_beats(clean, signal.timestamps, bpm_fft)
     bpm_peaks = bpm_from_beats(beat_times) if len(beat_times) >= 2 else math.nan
 
-    rhythm = rhythm_metrics(beat_times)
+    # Sinyal de verilir: uzun aralıkların gerçek duraksama mı, kaçırılan atım mı olduğu ayrılsın.
+    rhythm = rhythm_metrics(beat_times, signal=clean, timestamps=signal.timestamps)
     score = quality_score(clean, signal.fps, bpm_fft, bpm_peaks, frame_ok=signal.valid)
 
     metrics = HeartMetrics(
@@ -53,6 +55,7 @@ def analyze_heart_signal(signal: HeartSignal) -> HeartMetrics:
         ibi_cv=rhythm.cv if rhythm else None,
         rmssd_s=rhythm.rmssd_s if rhythm else None,
         pause_count=rhythm.pause_count if rhythm else None,
+        missed_beat_count=rhythm.missed_beat_count if rhythm else 0,
         reliability=score,
         method=signal.method,
         bpm_fft=bpm_fft,
@@ -81,6 +84,13 @@ def _warnings(signal: HeartSignal, m: HeartMetrics) -> list[AnalysisWarning]:
             "bpm_disagreement",
             f"İki yöntem uyuşmuyor: frekans analizi {m.bpm_fft:.0f} BPM, atım sayımı {m.bpm_peaks:.0f} BPM.",
         ))
+    if m.missed_beat_count:
+        warnings.append(AnalysisWarning(
+            "missed_beats",
+            f"{m.missed_beat_count} atım sinyalde göründüğü hâlde sayılamadı; ritim ölçüleri bu "
+            "atımlar tamamlanarak hesaplandı. Atım sayısı gerçekte biraz daha yüksektir.",
+            Severity.INFO,
+        ))
     if m.ibi_mean_s is None:
         warnings.append(AnalysisWarning("no_rhythm", "Ritim hesaplanamadı (3'ten az atım)."))
     if m.duration_s < config.HEART_MIN_RECORD_SECONDS:
@@ -88,10 +98,10 @@ def _warnings(signal: HeartSignal, m: HeartMetrics) -> list[AnalysisWarning]:
             "short_recording",
             f"Kayıt kısa ({m.duration_s:.0f} sn); en az {config.HEART_MIN_RECORD_SECONDS} sn önerilir.",
         ))
-    if signal.fps < config.HEART_MIN_FPS:
+    if signal.fps < config.HEART_MIN_FPS * (1 - config.FPS_TOLERANCE):
         warnings.append(AnalysisWarning(
             "low_fps",
-            f"Kare hızı düşük ({signal.fps:.0f} FPS); en az {config.HEART_MIN_FPS} FPS önerilir.",
+            f"Kare hızı düşük ({signal.fps:.2f} FPS); en az {config.HEART_MIN_FPS} FPS önerilir.",
         ))
     if signal.valid is not None and len(signal.valid) and not signal.valid.all():
         bad = 100.0 * (1 - signal.valid.mean())

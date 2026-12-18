@@ -84,7 +84,8 @@ CREATE TABLE IF NOT EXISTS heart_results (
     duration_s           REAL,              -- analiz edilen süre
     peak_freq_hz         REAL,
     snr                  REAL,
-    roi_source           TEXT NOT NULL DEFAULT ''
+    roi_source           TEXT NOT NULL DEFAULT '',
+    missed_beat_count    INTEGER NOT NULL DEFAULT 0   -- sinyalde göründüğü hâlde sayılamayan atım
     -- HeartMetrics.beat_times ve warnings burada tutulmaz (artifacts.npz / analysis_runs.warnings_json)
 );
 

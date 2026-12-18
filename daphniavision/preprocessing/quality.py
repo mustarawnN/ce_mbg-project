@@ -93,9 +93,10 @@ def video_warnings(
     t = analysis_type.value
     warnings: list[AnalysisWarning] = []
     min_fps, rec_fps = config.MIN_FPS[t], config.RECOMMENDED_FPS[t]
-    if info.fps < min_fps:
+    # Kıl payı farklar (29,97 gibi) sınırın altı sayılmaz: bkz. config.FPS_TOLERANCE.
+    if info.fps < min_fps * (1 - config.FPS_TOLERANCE):
         warnings.append(AnalysisWarning(
-            "low_fps", f"Kare hızı düşük ({info.fps:.1f} FPS); en az {min_fps:g} FPS olmalı (önerilen {rec_fps:g}).",
+            "low_fps", f"Kare hızı düşük ({info.fps:.2f} FPS); en az {min_fps:g} FPS olmalı (önerilen {rec_fps:g}).",
         ))
     elif info.fps < rec_fps * 0.97:
         warnings.append(AnalysisWarning(

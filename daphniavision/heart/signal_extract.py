@@ -17,6 +17,7 @@ import numpy as np
 from scipy.signal import detrend
 
 from daphniavision import config
+from daphniavision.heart.focus import sharpness_map
 from daphniavision.heart.heatmap import compute_heatmap
 from daphniavision.heart.roi import auto_roi
 from daphniavision.schemas import HeartSignal, PreprocessedVideo
@@ -161,7 +162,8 @@ def extract_heart_signal(
             already = max(1, round(1.0 / video.scale))
             heatmap_downscale = max(1, config.HEATMAP_DOWNSCALE // already)
         heatmap = compute_heatmap(frames, video.fps, downscale=heatmap_downscale).values
-        roi_mask = auto_roi(heatmap)
+        # Netlik haritası: odak dışı bir bölge kalp diye sunulmasın (heart/focus.py).
+        roi_mask = auto_roi(heatmap, sharpness=sharpness_map(frames.mean(axis=0)))
         if roi_mask is None:
             raise RoiNotFoundError(
                 "Videoda kalp otomatik bulunamadı. Lütfen kalbi görüntü üzerinde elle işaretleyin.",

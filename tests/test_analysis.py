@@ -227,6 +227,64 @@ def test_rhythm_needs_at_least_three_beats():
     assert rhythm_metrics(np.array([])) is None
 
 
+def test_rhythm_without_the_signal_behaves_as_before():
+    # Sinyal verilmezse kaçırılan atım aranmaz (eski davranış korunur).
+    r = rhythm_metrics(np.array([0, 1, 2, 3, 4, 6.5]))
+    assert r.missed_beat_count == 0
+    assert r.pause_count == 1
+
+
+def _signal_with_beats(beat_times, fps=30.0, duration=None, amplitude=1.0):
+    """Verilen zamanlarda tepesi olan yapay sinyal (her atım bir çan eğrisi)."""
+    duration = duration if duration is not None else float(beat_times[-1]) + 1.0
+    t = np.arange(0, duration, 1 / fps)
+    signal = np.zeros_like(t)
+    for beat in beat_times:
+        signal += amplitude * np.exp(-((t - beat) ** 2) / (2 * 0.05 ** 2))
+    return t, signal
+
+
+def test_missed_beat_is_recognised_from_the_signal():
+    # Kalp düzenli atıyor ama program ortadaki atımı bulamamış: sinyalde o tepe DURUYOR.
+    all_beats = np.arange(0, 10, 0.5)
+    t, signal = _signal_with_beats(all_beats)
+    found = np.delete(all_beats, [7, 12])              # iki atım tespit edilememiş
+    r = rhythm_metrics(found, signal=signal, timestamps=t)
+    assert r.missed_beat_count == 2
+    assert r.pause_count == 0                          # duraklama değil, tespit hatası
+    assert r.mean_ibi_s == pytest.approx(0.5, abs=0.02)
+    assert r.cv < 0.05                                 # ritim gerçekte düzenli
+
+
+def test_a_real_pause_is_still_a_pause():
+    # Kalp gerçekten atlamış: sinyalde o aralıkta tepe YOK.
+    beats = np.concatenate([np.arange(0, 5, 0.5), np.arange(6.0, 10, 0.5)])
+    t, signal = _signal_with_beats(beats)
+    r = rhythm_metrics(beats, signal=signal, timestamps=t)
+    assert r.pause_count == 1
+    assert r.missed_beat_count == 0
+
+
+def test_rhythm_values_are_not_inflated_by_missed_beats():
+    # Aynı kalp: biri tüm atımlarla, diğeri iki atımı eksik ölçülmüş. Ritim ölçüleri yakın çıkmalı.
+    all_beats = np.arange(0, 20, 0.44)
+    t, signal = _signal_with_beats(all_beats)
+    full = rhythm_metrics(all_beats, signal=signal, timestamps=t)
+    missing = rhythm_metrics(np.delete(all_beats, [10, 25]), signal=signal, timestamps=t)
+    assert missing.cv == pytest.approx(full.cv, abs=0.05)
+    assert missing.rmssd_s == pytest.approx(full.rmssd_s, abs=0.05)
+
+
+def test_analysis_warns_about_missed_beats(heart_signal_factory):
+    # Kullanıcı, ritim sayılarının kaçırılan atımlarla hesaplandığını bilmeli.
+    from daphniavision.analysis.heart_analysis import analyze_heart_signal
+    sig = heart_signal_factory(bpm=63, n_frames=30 * 60, seed=2)
+    metrics = analyze_heart_signal(_to_heart_signal(sig))
+    assert metrics.missed_beat_count >= 0               # alan her sonuçta var
+    if metrics.missed_beat_count:
+        assert "missed_beats" in {w.code for w in metrics.warnings}
+
+
 def test_rhythm_uses_config_factor():
     assert rhythm_metrics(np.array([0, 1, 2, 3, 4, 5.6])).pause_count == 1
     assert config.RHYTHM_PAUSE_FACTOR == 1.5     # yukarıdaki örnekler bu eşiğe göre hesaplandı

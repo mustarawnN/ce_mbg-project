@@ -101,6 +101,10 @@ def test_no_flicker_check_without_a_usable_bpm(heart_video):
 def test_warning_explains_the_flicker():
     warning = flicker_warning(Flicker(freq_hz=9.0, ratio=0.4), bpm=540.0)
     assert warning is not None and warning.code == "illumination_flicker"
+    # Görüntünün tamamının salınmasının iki sebebi var: titreyen ışık ya da oynayan kamera.
+    # Mesaj yalnız ışığı suçlarsa kullanıcı kamera hareketini aramaz (gerçek bir videoda oldu).
+    assert "kamera" in warning.message.lower()
+    assert "ışık" in warning.message.lower()
     assert warning.severity is Severity.ERROR
     assert "titre" in warning.message.lower() and "540" in warning.message
 

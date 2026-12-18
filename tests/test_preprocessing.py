@@ -295,6 +295,25 @@ def test_video_warnings_low_fps_and_short():
     assert {"low_fps", "short_recording", "timestamps_estimated"} <= codes
 
 
+def test_29_97_fps_is_not_called_low():
+    """Telefonlar 30 yerine 29,97 FPS kaydeder. Buna "düşük" deyip ekranda "30.0" yazmak
+    kullanıcıya çelişkili görünüyordu; kıl payı farklar uyarı üretmemeli."""
+    info = VideoInfo(path="x", fps=29.97, n_frames=1200, duration_s=40.0, width=W, height=H)
+    flags = quality.frame_quality(np.stack([texture()] * 3), analysis_scale=1.0)
+    codes = {w.code for w in quality.video_warnings(info, AnalysisType.HEART, flags)}
+    assert "low_fps" not in codes
+    assert "below_recommended_fps" in codes        # 60 önerilir, bunu söylemeye devam
+
+
+def test_low_fps_message_shows_the_real_number():
+    """Uyarı metni yuvarlanmış değeri değil gerçek kare hızını göstermeli."""
+    info = VideoInfo(path="x", fps=24.4, n_frames=600, duration_s=24.6, width=W, height=H)
+    flags = quality.frame_quality(np.stack([texture()] * 3), analysis_scale=1.0)
+    message = next(w.message for w in quality.video_warnings(info, AnalysisType.HEART, flags)
+                   if w.code == "low_fps")
+    assert "24.4" in message
+
+
 # ---------------------------------------------------------------------------
 # preprocess() uçtan uca
 # ---------------------------------------------------------------------------

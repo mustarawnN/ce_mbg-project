@@ -494,6 +494,9 @@ class HeartMetrics:
     ibi_cv: float | None = None
     rmssd_s: float | None = None
     pause_count: int | None = None
+    """Kalbin gerçekten atlaması (uzun aralık)."""
+    missed_beat_count: int = 0
+    """Sinyalde tepesi olduğu hâlde atım listesine girmemiş atım sayısı (tespit hatası)."""
     reliability: float | None = None
     """Güvenilirlik skoru (0-1)."""
     method: str = ""

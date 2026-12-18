@@ -1,6 +1,10 @@
-# Kalp bölgesinin (ROI) sonuç sayfasında elle çizilmesi.
-# Kalp otomatik bulunamadığında veya yanlış yerde bulunduğunda kullanıcı görüntünün üstüne fareyle
-# kement (serbest çizim) ya da dikdörtgen çizer; çizilen bölgeyle analiz yeniden çalıştırılır.
+# Kalp bölgesinin (ROI) elle çizilmesi.
+# İki yerde kullanılır:
+#  - Video Yükle sayfasında, analiz BAŞLAMADAN önce ("kalbi ben işaretleyeceğim" seçeneği):
+#    preview_frame() ile analizdeki boyutta bir önizleme karesi alınır, kullanıcı kalbi çizer,
+#    analyze_with_roi() o bölgeyle analizi başlatır. Otomatik arama hiç yapılmaz.
+#  - Sonuç sayfasında, kalp bulunamadığında veya yanlış yerde bulunduğunda: reanalyze_with_roi().
+# Kullanıcı görüntünün üstüne fareyle kement (serbest çizim) ya da dikdörtgen çizer.
 #
 # Çizim için yeni kütüphane yok: Plotly'nin seçim araçları kullanılır. Streamlit çizilen şekli
 # {"lasso": [{"x": [...], "y": [...]}], "box": [{"x": [x0, x1], "y": [y0, y1]}]} biçiminde verir;
@@ -22,7 +26,8 @@ import plotly.graph_objects as go
 
 from daphniavision import config, pipeline
 from daphniavision.heart.display import overlay_image
-from daphniavision.schemas import AnalysisResult, Overrides, ProgressCallback
+from daphniavision.preprocessing import video_io
+from daphniavision.schemas import AnalysisResult, ExperimentMeta, Overrides, ProgressCallback
 from daphniavision.storage import db
 
 GRID_POINTS_PER_SIDE = 40        # görünmez seçim ızgarası: uzun kenar boyunca nokta sayısı
@@ -72,11 +77,17 @@ def roi_figure(
 ) -> go.Figure:
     """Kalp bölgesini çizmek için görüntü: analizdeki kare boyutunda, kement aracıyla açılır.
 
+    reference_frame gri (H, W) ya da renkli (H, W, 3) olabilir; renkli önizleme analiz öncesi
+    çizimde kullanılır (kalp renkliyken çok daha seçilir).
+
     Isı haritası ve mevcut kalp bölgesi (varsa) görüntünün üstüne çizilir. Plotly çizim olayını yalnız
     seçilebilir noktalar varken gönderdiği için görüntünün üstüne görünmez bir nokta ızgarası eklenir.
     """
-    h, w = reference_frame.shape
-    rgb = overlay_image(reference_frame, heatmap, roi_mask, width=w)
+    h, w = reference_frame.shape[:2]
+    if reference_frame.ndim == 3:
+        rgb = np.ascontiguousarray(reference_frame, dtype=np.uint8)
+    else:
+        rgb = overlay_image(reference_frame, heatmap, roi_mask, width=w)
     step = max(1, max(h, w) // GRID_POINTS_PER_SIDE)
     gy, gx = np.mgrid[0:h:step, 0:w:step]
 
@@ -125,4 +136,82 @@ def reanalyze_with_roi(
         progress=progress,
         original_name=video.get("original_name") or path.name,
         video_id=result.video_id,
+    )
+
+
+def preview_frame(
+    video_path: str | Path,
+    meta: ExperimentMeta,
+    max_frames: int = config.HEART_PREVIEW_FRAMES,
+) -> np.ndarray:
+    """Analiz başlamadan kalbi çizmek için RENKLİ önizleme karesi (analizdeki kare boyutunda).
+
+    Neden renkli: Analiz griye çevrilmiş karelerle yapılır, ama kullanıcı mikroskopta kalbi
+    renginden ve dokusundan seçer. Gerçek bir deney videosunda gri karede kalp seçilemez hâle
+    geldi ve kullanıcı doğru yeri çizemedi. Çizim renkli kare üstünde yapılır; maske yalnız
+    konumdan ibarettir, analiz yine gri kareyle çalışır.
+
+    İlk birkaç karenin ortalaması alınır: tek kare yerine ortalama gürültüyü azaltır.
+    Boyut, ön işlemenin kullanacağı ölçekle aynıdır (gri okuyucudan alınır); böylece burada
+    çizilen maske analizdeki kareye birebir oturur.
+
+    Döndürür: (yükseklik, genişlik, 3) uint8 RGB.
+    Hatalar: dosya yoksa veya kare okunamazsa FileNotFoundError.
+    """
+    video_path = Path(video_path)
+    if not video_path.exists():
+        raise FileNotFoundError(f"Video dosyası bulunamadı: {video_path}")
+    settings = config.preprocessing_settings(meta.analysis_type)
+    # Boyutu ön işlemenin kendi okuyucusundan alıyoruz: ölçek kuralı tek yerde kalsın.
+    gray = video_io.read_video(video_path, scale=settings["scale"], max_frames=max_frames)
+    if not len(gray.frames):
+        raise FileNotFoundError(f"Videodan kare okunamadı: {video_path}")
+    height, width = gray.frames[0].shape
+
+    frames = _colour_frames(video_path, (width, height), max_frames)
+    if not frames:
+        return np.repeat(gray.frames.mean(axis=0).round().astype(np.uint8)[:, :, None], 3, axis=2)
+    return np.stack(frames).mean(axis=0).round().astype(np.uint8)
+
+
+def _colour_frames(video_path: Path, size: tuple[int, int], max_frames: int) -> list[np.ndarray]:
+    """Videonun ilk karelerini RGB olarak, istenen boyutta okur (okunamazsa boş liste)."""
+    capture = cv2.VideoCapture(str(video_path))
+    frames: list[np.ndarray] = []
+    try:
+        while len(frames) < max_frames:
+            ok, frame = capture.read()
+            if not ok:
+                break
+            if frame.ndim == 2:
+                frame = cv2.cvtColor(frame, cv2.COLOR_GRAY2BGR)
+            if (frame.shape[1], frame.shape[0]) != size:
+                frame = cv2.resize(frame, size, interpolation=cv2.INTER_AREA)
+            frames.append(frame[:, :, ::-1].astype(np.float32))      # BGR -> RGB
+    finally:
+        capture.release()
+    return frames
+
+
+def analyze_with_roi(
+    video_path: str | Path,
+    meta: ExperimentMeta,
+    roi_mask: np.ndarray,
+    progress: ProgressCallback | None = None,
+    original_name: str | None = None,
+) -> AnalysisResult:
+    """Videoyu, kullanıcının çizdiği kalp bölgesiyle ilk kez analiz eder (otomatik arama yapılmaz).
+
+    Maske preview_frame()'in verdiği kare boyutunda olmalıdır.
+    Hatalar: dosya yoksa FileNotFoundError; analiz sırasında pipeline.PipelineError.
+    """
+    video_path = Path(video_path)
+    if not video_path.exists():
+        raise FileNotFoundError(f"Video dosyası bulunamadı: {video_path}")
+    return pipeline.run(
+        video_path,
+        meta,
+        overrides=Overrides(roi_mask=np.asarray(roi_mask, dtype=bool)),
+        progress=progress,
+        original_name=original_name or video_path.name,
     )

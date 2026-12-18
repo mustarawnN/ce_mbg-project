@@ -177,3 +177,98 @@ def test_reanalysis_explains_a_missing_video_file(stored, heart_video):
     Path(db.get_video(stored.video_id)["file_path"]).unlink()
     with pytest.raises(FileNotFoundError, match="bulunamadı"):
         reanalyze_with_roi(stored, _heart_mask_for(stored, heart_video))
+
+
+# ---------------------------------------------------------------------------
+# Analizden ÖNCE elle seçim — preview_frame / analyze_with_roi
+# ---------------------------------------------------------------------------
+
+def _write_video(path, frames, fps):
+    h, w = frames.shape[1:]
+    writer = cv2.VideoWriter(str(path), cv2.VideoWriter_fourcc(*"MJPG"), fps, (w, h))
+    for frame in frames:
+        writer.write(cv2.cvtColor(frame, cv2.COLOR_GRAY2BGR))
+    writer.release()
+    return path
+
+
+def test_preview_frame_is_the_size_the_analysis_will_use(tmp_path, heart_video):
+    """Kullanıcı analiz başlamadan kalbi çizecek. Çizdiği bölgenin analizdeki kareyle birebir
+    aynı boyutta olması şart; yoksa maske reddedilir."""
+    from daphniavision.preprocessing import preprocess
+    from daphniavision.heart.manual_roi import preview_frame
+    path = _write_video(tmp_path / "kalp.avi", heart_video.frames, heart_video.fps)
+    meta = ExperimentMeta(analysis_type=AnalysisType.HEART, substance="", is_control=True)
+    preview = preview_frame(path, meta)
+    assert preview.dtype == np.uint8
+    assert preview.shape[:2] == preprocess(path, meta).frames[0].shape
+
+
+def test_preview_frame_is_in_colour(tmp_path, heart_video):
+    """Önizleme RENKLİ olmalı: kullanıcı mikroskopta kalbi renginden seçiyor, griye çevrilince
+    (gerçek bir videoda olduğu gibi) kalp görünmez oluyor ve doğru yeri çizemiyor."""
+    from daphniavision.heart.manual_roi import preview_frame
+    renkli = np.stack([heart_video.frames] * 3, axis=-1)
+    renkli[..., 0] = np.clip(renkli[..., 0].astype(np.int32) + 60, 0, 255)   # kırmızıya çalan doku
+    path = tmp_path / "renkli.avi"
+    h, w = renkli.shape[1:3]
+    writer = cv2.VideoWriter(str(path), cv2.VideoWriter_fourcc(*"MJPG"), heart_video.fps, (w, h))
+    for frame in renkli:
+        writer.write(frame[..., ::-1])            # RGB -> BGR
+    writer.release()
+    meta = ExperimentMeta(analysis_type=AnalysisType.HEART, substance="", is_control=True)
+    preview = preview_frame(path, meta)
+    assert preview.ndim == 3 and preview.shape[2] == 3
+    assert int(preview[..., 0].mean()) > int(preview[..., 2].mean()) + 20   # renk korunmuş
+
+
+def test_preview_frame_reads_only_a_few_frames(tmp_path, heart_video, monkeypatch):
+    """Önizleme hızlı olmalı: videonun tamamı okunmaz."""
+    from daphniavision.preprocessing import video_io
+    from daphniavision.heart.manual_roi import preview_frame
+    path = _write_video(tmp_path / "kalp.avi", heart_video.frames, heart_video.fps)
+    seen = {}
+    real = video_io.read_video
+
+    def spy(*args, **kwargs):
+        seen["max_frames"] = kwargs.get("max_frames")
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(video_io, "read_video", spy)
+    preview_frame(path, ExperimentMeta(analysis_type=AnalysisType.HEART, substance="", is_control=True))
+    assert seen["max_frames"] is not None
+    assert seen["max_frames"] < len(heart_video.frames)
+
+
+def test_roi_figure_accepts_a_colour_preview():
+    from daphniavision.heart.manual_roi import roi_figure
+    renkli = np.zeros((*SHAPE, 3), np.uint8)
+    renkli[..., 0] = 200
+    fig = roi_figure(renkli)
+    image = next(t for t in fig.data if isinstance(t, go.Image))
+    assert np.asarray(image.z).shape[:2] == SHAPE
+
+
+def test_preview_frame_explains_a_missing_file(tmp_path):
+    from daphniavision.heart.manual_roi import preview_frame
+    with pytest.raises(FileNotFoundError, match="bulunamadı"):
+        preview_frame(tmp_path / "yok.avi",
+                      ExperimentMeta(analysis_type=AnalysisType.HEART, substance="", is_control=True))
+
+
+def test_first_analysis_can_start_with_a_drawn_region(tmp_path, monkeypatch, heart_video):
+    """Kullanıcı 'kalbi ben işaretleyeceğim' derse otomatik arama hiç yapılmaz."""
+    from daphniavision.heart.manual_roi import analyze_with_roi
+    monkeypatch.setattr(config, "DB_PATH", tmp_path / "deneme.db", raising=False)
+    monkeypatch.setattr(config, "RUNS_DIR", tmp_path / "runs", raising=False)
+    monkeypatch.setattr(pipeline, "PREPROCESS_ENTRYPOINT", (__name__, "_temporary_preprocess"))
+    path = _write_video(tmp_path / "kalp.avi", heart_video.frames, heart_video.fps)
+    meta = ExperimentMeta(analysis_type=AnalysisType.HEART, substance="", is_control=True)
+    result = analyze_with_roi(path, meta, heart_video.heart_mask, original_name="kalp.avi")
+
+    assert result.heart is not None
+    assert abs(result.heart.bpm - heart_video.bpm) <= 3
+    assert result.heart.roi_source == "manual"
+    art = pipeline.load_artifacts(result)
+    assert np.array_equal(art["roi_mask"], heart_video.heart_mask)
+    assert "heatmap" not in art                       # otomatik arama yapılmadı

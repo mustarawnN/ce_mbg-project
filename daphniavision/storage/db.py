@@ -48,6 +48,7 @@ _ADDED_COLUMNS: dict[str, list[tuple[str, str]]] = {
     "heart_results": [
         ("bpm_fft", "REAL"), ("bpm_peaks", "REAL"), ("duration_s", "REAL"), ("peak_freq_hz", "REAL"),
         ("snr", "REAL"), ("roi_source", "TEXT NOT NULL DEFAULT ''"),
+        ("missed_beat_count", "INTEGER NOT NULL DEFAULT 0"),
     ],
 }
 

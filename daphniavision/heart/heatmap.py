@@ -43,6 +43,11 @@ def compute_heatmap(
       5. Baskın frekans f0: Pn'nin bant içindeki kısmının bütün pikseller üzerinden ortalamasının tepesi.
          Kalp, bozuculardan geniş bir alan kapladığı için "oylamayı" kazanır. Gözün hızlı titremesi
          (3-5 Hz) bantta olsa bile alanı küçük olduğu için f0'ı ele geçiremez.
+         SINIR: Odak dışı geniş bir kütle kalpten güçlü salınıyorsa oylamayı O kazanır ve kalbin
+         frekansı hiç aranmaz (gerçek bir videoda oldu: 174 BPM'lik kalp yerine 123,5 BPM).
+         Oyları netlikle ağırlıklandırmayı denedik; aynı videoda bölgeyi net ama yine yanlış bir
+         yere taşıdığı için VAZGEÇİLDİ. Bunun yerine seçilen bölge roi.py'de odak denetiminden
+         geçer: bulanıksa kalp diye sunulmaz, kullanıcıdan elle işaretlemesi istenir.
       6. Harita = her pikselde f0 ± 1,5 kutu ve 2*f0 ± 1,5 kutudaki Pn toplamı (ikinci harmonik
          de kalbe ait). Sonuç 0-1 arası kalır.
       7. downscale > 1 ise harita kare çözünürlüğüne geri büyütülür (cv2.resize, INTER_LINEAR);

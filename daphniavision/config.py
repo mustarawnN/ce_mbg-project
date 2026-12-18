@@ -99,6 +99,14 @@ HEATMAP_DOWNSCALE = 8
 # Ritim: bir atım aralığı, ORTANCA (median) aralığın bu katından uzunsa duraksama / atlanan atım sayılır.
 # Ortalama değil ortanca: duraksamalar ortalamayı büyütüp kendi tespitlerini zorlaştırırdı.
 RHYTHM_PAUSE_FACTOR = 1.5
+# Art arda en çok bu kadar atımın kaçırıldığı varsayılır; daha çoğu gerçek duraksama sayılır.
+RHYTHM_MAX_MISSED_BEATS = 3
+# Boşlukta aranan tepe, sinyalin genel salınım genliğinin bu oranı kadar belirgin olmalı.
+RHYTHM_MISSED_PEAK_FRACTION = 0.25
+# Boşluğun kenarlarından bu kadar içeri girilir (komşu atımların eteği tepe sanılmasın).
+RHYTHM_MISSED_MARGIN = 0.25
+# Bölme sonrası aralıklar ortanca aralığın bu katından kısaysa bölme kabul edilmez.
+RHYTHM_MISSED_MIN_RATIO = 0.5
 
 # Güvenilirlik skoru (0-1) bu değerin altındaysa sitede "elle kontrol edin" uyarısı gösterilir.
 HEART_QUALITY_WARN_BELOW = 0.5
@@ -110,6 +118,14 @@ HEART_FLICKER_MIN_RATIO = 0.15
 
 # Sonuç sayfasında elle çizilen kalp bölgesi en az bu kadar piksel olmalı (analiz edilen kare boyutunda).
 # Daha küçük çizim (ör. yanlışlıkla tek tıklama) kalp bölgesi sayılmaz; sinyal birkaç pikselden çıkmaz.
+# Analiz öncesi "kalbi elle seç" önizlemesinde ortalaması alınan kare sayısı.
+HEART_PREVIEW_FRAMES = 30
+# Odak (netlik) denetimi: otomatik bulunan kalp bölgesi odak dışıysa kabul edilmez.
+HEART_FOCUS_WINDOW = 25     # netliğin ölçüldüğü kutu kenarı (piksel)
+# Bölge, karenin en az bu kadarından daha net olmalı. 19 referans + 1 deney videosunda ölçüldü:
+# kalbin doğru bulunduğu videolarda sıra %49-71, titremeden bozulmuş videolarda %17-40,
+# kalbin yanlış (bulanık) yerde bulunduğu videoda %41 (aynı videoda gerçek kalp %79).
+HEART_FOCUS_MIN_RANK = 0.45
 HEART_MANUAL_ROI_MIN_PIXELS = 9
 
 # ---------------------------------------------------------------------------
@@ -146,6 +162,9 @@ PREPROC_TIMESTAMP_COUNT_TOLERANCE: int = 3
 # Kalp değerleri Mustafa'nın HEART_* ayarlarından gelir; yüzme değerleri Vahit SWIM_* ekleyince oradan alınmalı.
 MIN_FPS: dict[str, float] = {"kalp": float(HEART_MIN_FPS), "yuzme": 25.0}
 RECOMMENDED_FPS: dict[str, float] = {"kalp": float(HEART_RECOMMENDED_FPS), "yuzme": 30.0}
+# Telefonlar "30 FPS" derken 29,97 kaydeder. Bu kadarlık fark sınırın altı sayılmaz; yoksa
+# uyarı "kare hızı düşük (30.0); en az 30 olmalı" gibi kendi kendisiyle çelişen bir cümle oluyor.
+FPS_TOLERANCE = 0.01
 MIN_DURATION_S: dict[str, float] = {"kalp": float(HEART_MIN_RECORD_SECONDS), "yuzme": 150.0}
 EXPECTED_DURATION_S: dict[str, float] = {"kalp": float(HEART_RECORD_SECONDS), "yuzme": 180.0}
 

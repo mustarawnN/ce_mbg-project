@@ -237,7 +237,8 @@ with right:
         ("Ortalama atım aralığı", f"{tr(h.ibi_mean_s, 2)} sn"),
         ("Atım aralığı SD", f"{tr(h.ibi_sd_s * 1000 if h.ibi_sd_s is not None else None)} ms"),
         ("RMSSD", f"{tr(h.rmssd_s * 1000 if h.rmssd_s is not None else None)} ms"),
-        ("Duraksama", "—" if h.pause_count is None else str(h.pause_count)),
+        ("Duraksama (kalp atlamış)", "—" if h.pause_count is None else str(h.pause_count)),
+        ("Sayılamayan atım", str(h.missed_beat_count)),
         ("Sinyal yöntemi", METHOD_LABELS.get(h.method, h.method or "—")),
         ("Kalp bölgesi", "Otomatik (ısı haritası)" if "heatmap" in artifacts else "Elle çizildi"),
     ]

@@ -98,8 +98,10 @@ def flicker_warning(flicker: Flicker | None, bpm: float) -> AnalysisWarning | No
         return None
     return AnalysisWarning(
         "illumination_flicker",
-        f"Ölçülen {bpm:.0f} BPM ({flicker.freq_hz:.1f} Hz) görüntünün tamamında görülüyor: bu kalp "
-        "değil, ışık titremesi (floresan lamba veya şebeke frekansı) olabilir. Sonucu kullanmadan "
-        "önce videoyu izleyin; kaydı titremeyen bir ışıkla tekrarlamak en güvenlisidir.",
+        f"Ölçülen {bpm:.0f} BPM ({flicker.freq_hz:.1f} Hz) yalnız kalp bölgesinde değil, görüntünün "
+        "tamamında görülüyor. Bunun iki sebebi olabilir: ışık titremesi (floresan lamba veya şebeke "
+        "frekansı) ya da kaydın sırasında kameranın oynaması/yakınlaştırılması. Sonucu kullanmadan "
+        "önce videoyu izleyin; kaydı sabit ışıkla ve kameraya hiç dokunmadan tekrarlamak en "
+        "güvenlisidir.",
         Severity.ERROR,
     )

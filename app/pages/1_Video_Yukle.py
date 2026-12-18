@@ -6,6 +6,10 @@ Video yüklenir ve deney bilgisi formu doldurulur
 Yüzme videosunda her kuyucuğun hangi gruba/doza ait olduğu plaka şeması üzerinden girilir.
 Video kaydedilir ve analiz ilerleme çubuğuyla başlatılır.
 
+Kalp analizinde kalp bölgesinin nasıl bulunacağı kullanıcıya sorulur: "Otomatik bul" (ısı haritası)
+ya da "Kalbi ben işaretleyeceğim". İkincisinde analiz hemen başlamaz; önce videonun önizleme karesi
+gösterilir, kullanıcı kalbi çizer ve analiz o bölgeyle çalışır (otomatik arama hiç yapılmaz).
+
 Analiz bitince (veya hata verince) run_id st.session_state["current_run_id"] anahtarına yazılır;
 sonuç sayfaları bu anahtarı okur.
 
@@ -30,6 +34,12 @@ import pandas as pd  # noqa: E402
 import streamlit as st  # noqa: E402
 
 from daphniavision import config  # noqa: E402
+from daphniavision.heart.manual_roi import (  # noqa: E402
+    analyze_with_roi,
+    preview_frame,
+    roi_figure,
+    selection_to_mask,
+)
 from daphniavision.pipeline import PipelineError, StageNotReadyError, run  # noqa: E402
 from daphniavision.schemas import (  # noqa: E402
     PLATE_COLS,
@@ -42,6 +52,10 @@ from daphniavision.schemas import (  # noqa: E402
 from daphniavision.storage import db  # noqa: E402
 
 SESSION_RUN_KEY = "current_run_id"
+MANUAL_PENDING_KEY = "manual_roi_pending"   # çizim bekleyen video: {"video_path", "meta", "original_name"}
+ROI_AUTO = "Otomatik bul (önerilen)"
+ROI_MANUAL = "Kalbi ben işaretleyeceğim"
+DRAW_HEIGHT_PX = 520
 VIDEO_TYPES = ["mp4", "mov", "avi", "mkv"]
 RESULT_PAGES = {
     AnalysisType.SWIMMING: "pages/2_Yuzme_Sonucu.py",
@@ -116,6 +130,90 @@ db.init_db()
 
 st.title("Video Yükle")
 
+
+def progress_bar(baslik: str):
+    """İlerleme çubuğunu kurar; (çubuk, ilerlemeyi bildiren fonksiyon) döndürür.
+
+    Çubuk da döndürülür: analiz bitince çağıran taraf çubuğu "Tamamlandı"ya çeker.
+    """
+    bar = st.progress(0.0, text=baslik)
+
+    def on_progress(fraction: float, stage: str) -> None:
+        bar.progress(min(max(fraction, 0.0), 1.0), text=f"{stage} · %{fraction * 100:.0f}")
+
+    return bar, on_progress
+
+
+def draw_before_analysis(pending: dict) -> None:
+    """Analiz başlamadan kullanıcı kalbi çizer; analiz ancak o bölgeyle başlar."""
+    st.subheader("Kalbi işaretleyin")
+    try:
+        frame = preview_frame(pending["video_path"], pending["meta"])
+    except (FileNotFoundError, ValueError) as exc:
+        st.error(f"Önizleme açılamadı: {exc}")
+        if st.button("Vazgeç ve forma dön"):
+            st.session_state.pop(MANUAL_PENDING_KEY, None)
+            st.rerun()
+        return
+    st.markdown(
+        "Fareyle **kalbin çevresini çizin** (basılı tutup kalbin etrafında dolaşın). Sağ üstteki "
+        "araçlardan dikdörtgen seçimini de kullanabilirsiniz. Yanlış çizerseniz yeniden çizin; "
+        "son çizdiğiniz bölge kullanılır."
+    )
+    st.caption(
+        "Görüntü renkli gösteriliyor (analiz gri kareyle yapılır; renk yalnız sizin seçebilmeniz için). "
+        "Kalp, başın hemen arkasında, sırt tarafında duran küçük oval yapıdır. Bağırsak ve süzgeç "
+        "bacakları da düzenli hareket eder; onları değil kalbi çizin."
+    )
+    fig = roi_figure(frame)
+    fig.update_layout(height=DRAW_HEIGHT_PX)
+    event = st.plotly_chart(
+        fig, key="pre_draw", on_select="rerun", selection_mode=("lasso", "box"), width="stretch",
+        config={"displaylogo": False, "scrollZoom": False},
+    )
+    mask = selection_to_mask(event.selection if event else None, frame.shape[:2])
+    if mask is None:
+        st.caption("Henüz bir bölge çizilmedi.")
+    else:
+        st.caption(f"Çizilen bölge: {int(mask.sum())} piksel.")
+
+    c1, c2 = st.columns([1, 3])
+    start = c1.button("Bu bölgeyle analiz et", type="primary", disabled=mask is None)
+    if c2.button("Vazgeç ve forma dön"):
+        st.session_state.pop(MANUAL_PENDING_KEY, None)
+        st.rerun()
+    if not start:
+        return
+
+    bar, on_progress = progress_bar("Analiz başlıyor...")
+    try:
+        result = analyze_with_roi(
+            pending["video_path"], pending["meta"], mask,
+            progress=on_progress,
+            original_name=pending.get("original_name"),
+        )
+    except (FileNotFoundError, ValueError) as exc:
+        st.error(f"Analiz başlatılamadı: {exc}")
+        return
+    except PipelineError as exc:
+        st.session_state[SESSION_RUN_KEY] = exc.run_id
+        st.session_state.pop(MANUAL_PENDING_KEY, None)
+        st.error(f"Analiz başarısız oldu.\n\n{exc}\n\nRun: `{exc.run_id}`")
+        return
+    st.session_state[SESSION_RUN_KEY] = result.run_id
+    st.session_state.pop(MANUAL_PENDING_KEY, None)
+    bar.progress(1.0, text="Tamamlandı")
+    st.success("Analiz tamamlandı.")
+    st.page_link(RESULT_PAGES[AnalysisType.HEART], label="Sonucu aç", icon="🫀")
+    st.stop()
+
+
+_pending = st.session_state.get(MANUAL_PENDING_KEY)
+if _pending:
+    # Çizim bekleniyor: form gösterilmez, sayfa yalnızca çizim ekranıdır.
+    draw_before_analysis(_pending)
+    st.stop()
+
 type_label = st.radio(
     "Analiz türü",
     ["Yüzme (24 kuyucuklu plaka)", "Kalp atım hızı (mikroskop)"],
@@ -172,8 +270,16 @@ with st.form("experiment_form"):
         h1, h2 = st.columns(2)
         is_control = h1.checkbox("Kontrol grubu")
         dose = h2.number_input("Doz", min_value=0.0, value=None, format="%g")
+        roi_choice = st.radio(
+            "Kalp bölgesi nasıl bulunsun?",
+            [ROI_AUTO, ROI_MANUAL],
+            horizontal=True,
+            help="Otomatik seçimde program kalbi ısı haritasıyla arar; bulamazsa yine size sorar. "
+                 "Kalbin yerini biliyorsanız kendiniz işaretlemek daha güvenilirdir.",
+        )
     else:
         is_control, dose = False, None
+        roi_choice = ROI_AUTO
 
     c4, c5, c6, c7 = st.columns(4)
     temperature_c = c4.number_input("Sıcaklık (°C)", value=None, format="%g")
@@ -213,10 +319,14 @@ if submitted:
     with st.spinner("Video kaydediliyor..."):
         video_path = save_upload(uploaded)
 
-    bar = st.progress(0.0, text="Analiz başlıyor...")
+    if analysis_type is AnalysisType.HEART and roi_choice == ROI_MANUAL:
+        # Analiz hemen başlamaz: önce kullanıcı kalbi çizecek (sayfa başındaki çizim ekranı).
+        st.session_state[MANUAL_PENDING_KEY] = {
+            "video_path": str(video_path), "meta": meta, "original_name": uploaded.name,
+        }
+        st.rerun()
 
-    def on_progress(fraction: float, stage: str) -> None:
-        bar.progress(min(max(fraction, 0.0), 1.0), text=f"{stage} · %{fraction * 100:.0f}")
+    bar, on_progress = progress_bar("Analiz başlıyor...")
 
     try:
         result = run(video_path, meta, progress=on_progress, original_name=uploaded.name)
